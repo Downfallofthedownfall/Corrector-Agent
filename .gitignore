@@ -22,3 +22,7 @@ fixtures.local.yaml
 apps/web/e2e/fake-gh.json
 test-results/
 playwright-report/
+
+# Python bytecode (fixtures and compute scripts run python)
+__pycache__/
+*.pyc
