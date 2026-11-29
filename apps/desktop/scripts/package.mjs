@@ -55,6 +55,14 @@ if (!keepOffice) {
 }
 cpSync(join(root, 'apps', 'web', 'dist'), join(stage, 'web', 'dist'), { recursive: true })
 
+// electron-builder's own 7za is a 32-bit build that crashes now and then on the ~96 000 files of the
+// server's node_modules; an installed 64-bit 7-Zip takes the same arguments and does not.
+const system7z = join(process.env.ProgramFiles ?? 'C:\\Program Files', '7-Zip', '7z.exe')
+if (!process.env.ELECTRON_BUILDER_7ZIP_PATH && existsSync(system7z)) {
+  process.env.ELECTRON_BUILDER_7ZIP_PATH = system7z
+  console.log(`using ${system7z}`)
+}
+
 console.log('\n== Packaging with electron-builder')
 await build({
   projectDir: desktop,
