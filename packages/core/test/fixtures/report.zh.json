@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "jobId": "01JDEMO000000000000000000C",
+  "lang": "zh",
+  "header": {
+    "submissionPath": "demo-student/物理/物理 W45.pdf",
+    "assignmentLabel": "第 3 次作业",
+    "dueAt": "2026-11-14T10:00"
+  },
+  "taskOrder": ["1", "1a", "1b", "2", "2a", "2b"],
+  "formal": [
+    {
+      "version": 1, "id": "f-001", "taskId": null, "severity": "formal", "category": "formal", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 1 }],
+      "title": "缺少每周必交的公式表",
+      "detail": "提交中没有找到本周的公式表。",
+      "status": "proposed", "origin": "agent"
+    }
+  ],
+  "priorComments": [
+    { "id": "p-01", "taskId": "2a", "quote": "法向力方向画反了。" },
+    { "id": "p-02", "taskId": "1b", "quote": "这里错在哪？", "asksAgent": true }
+  ],
+  "assessments": [
+    {
+      "version": 1, "id": "a-01", "priorCommentId": "p-01", "verdict": "disagree", "confidence": "high", "status": "proposed",
+      "reason": "法向力垂直于接触面并**指向被研究的物体**，这里向上：$\\vec N = N\\,\\vec e_y$，$N > 0$。图是对的。"
+    },
+    {
+      "version": 1, "id": "a-02", "priorCommentId": "p-02", "verdict": "agree", "confidence": "high", "status": "proposed",
+      "reason": "确实有错。",
+      "answer": "把 $\\frac{a}{r_1} - \\frac{a}{r_2}$ 化简成了 $a(r_1 - r_2)$，正确结果是 $a\\,\\frac{r_2 - r_1}{r_1 r_2}$。"
+    }
+  ],
+  "findings": [
+    {
+      "version": 1, "id": "f-002", "taskId": "2b", "severity": "error", "category": "result", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 6 }],
+      "title": "角度象限错误",
+      "detail": "用 $\\arctan(y/x)$ 求角度时没有考虑象限。",
+      "evidence": "$$\\varphi = \\operatorname{atan2}(1.5,\\,-1) = 123.7^\\circ$$",
+      "fix": "$\\varphi = 123.7^\\circ$",
+      "verificationIds": ["v-001"], "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-003", "taskId": "1a", "severity": "error", "category": "completeness", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 2 }],
+      "title": "只答了位置，没有答时刻",
+      "detail": "题目问的是“在哪些时刻”，提交只给出了位置。",
+      "evidence": "| 要求 | 提交 |\n|---|---|\n| 时刻 $t_1, t_2$ | 缺失 |\n| 位置 $x_1, x_2$ | 已给出 |",
+      "fix": "由 $x(t) = x_1$ 解出 $t_1$ 和 $t_2$。",
+      "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-004", "taskId": "2a", "severity": "notation", "category": "notation", "confidence": "medium",
+      "locations": [{ "file": "submission", "page": 5 }],
+      "title": "点积写成了向量",
+      "detail": "$\\vec F \\cdot \\vec s$ 是标量。",
+      "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-005", "taskId": "1b", "severity": "typo", "category": "language", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 3, "quote": "加速渡" }],
+      "title": "错别字", "detail": "", "fix": "加速度",
+      "status": "proposed", "origin": "agent"
+    }
+  ],
+  "verified": [
+    { "taskId": "1b", "statement": "1b: $t = 2.04\\,\\mathrm{s}$", "verificationId": "v-002" }
+  ],
+  "summary": {
+    "lang": "de",
+    "markdown": "Insgesamt solide. Hauptprobleme: Quadrant in 2b, fehlende Zeitpunkte in 1a."
+  }
+}

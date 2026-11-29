@@ -1,0 +1,10 @@
+packages:
+  - packages/*
+  - apps/*
+
+# Native helpers needed by the pinned DeepSeek Harness runtime.
+allowBuilds:
+  '@deepseek-ai/dsh-subprocess-local': true
+  koffi: true
+  node-pty: true
+  protobufjs: false

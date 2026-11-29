@@ -1,0 +1,246 @@
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, stat } from 'node:fs/promises'
+import { extname } from 'node:path'
+import type { Job } from '@corrector/core'
+import { run, runChecked } from '@corrector/runner'
+import type { Config } from './config.ts'
+import { CorrectorToolError } from './errors.ts'
+import type { JobWorkspace } from './store.ts'
+
+export type FileRole = 'submission' | 'assignment' | 'reference'
+
+export interface ResolvedFile {
+  /** Worktree-relative path. */
+  path: string
+  absolute: string
+  kind: 'pdf' | 'text' | 'image'
+  mediaType: string
+}
+
+const TEXT_EXT = new Set(['.md', '.markdown', '.tex', '.txt', '.py', '.js', '.ts', '.java', '.c', '.cpp', '.h', '.rs', '.go', '.json', '.yaml', '.yml', '.csv', '.ipynb'])
+const IMAGE_EXT: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
+
+function classify(path: string): Pick<ResolvedFile, 'kind' | 'mediaType'> {
+  const ext = extname(path).toLowerCase()
+  if (ext === '.pdf') return { kind: 'pdf', mediaType: 'application/pdf' }
+  if (IMAGE_EXT[ext]) return { kind: 'image', mediaType: IMAGE_EXT[ext] }
+  if (TEXT_EXT.has(ext)) return { kind: 'text', mediaType: ext === '.tex' ? 'text/x-tex' : ext === '.md' ? 'text/markdown' : 'text/plain' }
+  throw new CorrectorToolError(`unsupported file type '${ext || path}'`, 'FILE_TYPE_UNSUPPORTED')
+}
+
+/** Resolve a role (first snapshot file with that role) or a worktree path. */
+export async function resolveInput(ws: JobWorkspace, job: Job, target: { role?: FileRole; path?: string }): Promise<ResolvedFile> {
+  let path = target.path
+  if (!path) {
+    const role = target.role ?? 'submission'
+    const files = job.snapshot.files.filter((f) => f.role === role)
+    if (files.length === 0) throw new CorrectorToolError(`the job has no ${role} file`, 'FILE_NOT_FOUND')
+    if (files.length > 1 && role === 'reference') {
+      throw new CorrectorToolError(`several reference files exist; pass \`path\` (${files.map((f) => f.path).join(', ')})`, 'FILE_NOT_FOUND')
+    }
+    path = files[0]!.path
+  }
+  const absolute = await ws.resolveInWorktree(job, path)
+  if ((await stat(absolute)).isDirectory()) throw new CorrectorToolError(`'${path}' is a directory; use corrector_list_files`, 'FILE_TYPE_UNSUPPORTED')
+  return { path: path.replace(/\\/g, '/'), absolute, ...classify(path) }
+}
+
+const cacheKey = (path: string) => createHash('sha256').update(path).digest('hex').slice(0, 12)
+
+/** Extract the text of a PDF once (pdftotext -layout) and split it on form feeds. */
+export async function pdfPages(ws: JobWorkspace, cfg: Config, file: ResolvedFile, signal?: AbortSignal): Promise<string[]> {
+  const cache = ws.path('text', `${cacheKey(file.path)}.txt`)
+  let text: string
+  if (existsSync(cache)) text = await readFile(cache, 'utf8')
+  else {
+    const [bin, ...pre] = cfg.binaries.pdftotext
+    const result = await run({ argv: [bin!, ...pre, '-layout', '-enc', 'UTF-8', file.absolute, '-'], timeoutMs: 60_000, signal })
+    if (result.exitCode !== 0) {
+      throw new CorrectorToolError(`pdftotext failed: ${result.stderr.trim() || `exit ${result.exitCode}`}`, 'EXTRACT_FAILED')
+    }
+    text = result.stdout
+    await ws.writeText(ws.rel(cache), text)
+  }
+  const pages = text.split('\f')
+  if (pages.length > 1 && pages[pages.length - 1]!.trim() === '') pages.pop()
+  return pages
+}
+
+function selectPages(total: number, pages: number[] | 'all' | undefined): number[] {
+  if (pages === undefined || pages === 'all') return Array.from({ length: total }, (_, i) => i + 1)
+  for (const p of pages) {
+    if (!Number.isInteger(p) || p < 1 || p > total) {
+      throw new CorrectorToolError(`page ${p} is out of range 1..${total}`, 'PAGE_OUT_OF_RANGE')
+    }
+  }
+  return [...new Set(pages)].sort((a, b) => a - b)
+}
+
+export interface ExtractTextResult {
+  path: string
+  mediaType: string
+  pageCount: number | null
+  text: string
+  truncated: boolean
+}
+
+const MAX_TEXT = 200_000
+
+export async function extractText(
+  ws: JobWorkspace,
+  cfg: Config,
+  job: Job,
+  target: { role?: FileRole; path?: string; pages?: number[] },
+  signal?: AbortSignal,
+): Promise<ExtractTextResult> {
+  const file = await resolveInput(ws, job, target)
+  if (file.kind === 'image') {
+    throw new CorrectorToolError('images have no text layer; use corrector_render_pages', 'FILE_TYPE_UNSUPPORTED')
+  }
+  if (file.kind === 'text') {
+    const raw = await readFile(file.absolute, 'utf8')
+    return { path: file.path, mediaType: file.mediaType, pageCount: null, text: raw.slice(0, MAX_TEXT), truncated: raw.length > MAX_TEXT }
+  }
+  const pages = await pdfPages(ws, cfg, file, signal)
+  const wanted = selectPages(pages.length, target.pages)
+  const text = wanted.map((p) => `=== page ${p} ===\n${pages[p - 1]!.trimEnd()}`).join('\n\n')
+  return { path: file.path, mediaType: file.mediaType, pageCount: pages.length, text: text.slice(0, MAX_TEXT), truncated: text.length > MAX_TEXT }
+}
+
+export interface RenderedPage {
+  page: number
+  /** Job-relative PNG path. */
+  image: string
+  dpi: number
+  /** Present when the model has no vision and OCR was used. */
+  ocrText?: string
+}
+
+export interface RenderResult {
+  path: string
+  pageCount: number
+  pages: RenderedPage[]
+  ocr: boolean
+}
+
+const pageName = (page: number) => `p-${String(page).padStart(3, '0')}`
+
+async function renderOne(cfg: Config, pdf: string, page: number, dpi: number, outBase: string, signal?: AbortSignal, region?: { x: number; y: number; w: number; h: number }) {
+  const [bin, ...pre] = cfg.binaries.pdftoppm
+  const argv = [bin!, ...pre, '-r', String(dpi), '-png', '-f', String(page), '-l', String(page)]
+  if (region) argv.push('-x', String(region.x), '-y', String(region.y), '-W', String(region.w), '-H', String(region.h))
+  argv.push('-singlefile', pdf, outBase)
+  try {
+    await runChecked({ argv, timeoutMs: 120_000, signal })
+  } catch (error) {
+    throw new CorrectorToolError(`pdftoppm failed for page ${page}: ${(error as Error).message}`, 'RENDER_FAILED', { cause: error })
+  }
+  if (!existsSync(`${outBase}.png`)) throw new CorrectorToolError(`pdftoppm produced no image for page ${page}`, 'RENDER_FAILED')
+}
+
+async function ocrImage(cfg: Config, image: string, signal?: AbortSignal): Promise<string> {
+  if (cfg.ocr.adapter !== 'command' || cfg.ocr.command.length === 0) {
+    throw new CorrectorToolError('the model has no vision and no OCR adapter is configured', 'OCR_UNAVAILABLE')
+  }
+  const [bin, ...pre] = cfg.ocr.command
+  const result = await runChecked({ argv: [bin!, ...pre, image], timeoutMs: 120_000, signal })
+  return result.stdout.trim()
+}
+
+export async function renderPages(
+  ws: JobWorkspace,
+  cfg: Config,
+  job: Job,
+  target: { role?: FileRole; path?: string; pages?: number[] | 'all'; quality: 'overview' | 'detail' },
+  signal?: AbortSignal,
+): Promise<RenderResult> {
+  const file = await resolveInput(ws, job, target)
+  const role = target.role ?? 'submission'
+  const dirKey = target.path ? `file-${cacheKey(file.path)}` : role
+  if (file.kind === 'image') {
+    // Images are their own single page.
+    return { path: file.path, pageCount: 1, pages: [{ page: 1, image: `@worktree/${file.path}`, dpi: 0 }], ocr: false }
+  }
+  if (file.kind !== 'pdf') throw new CorrectorToolError('only PDFs and images can be rendered', 'FILE_TYPE_UNSUPPORTED')
+  const total = (await pdfPages(ws, cfg, file, signal)).length
+  const wanted = selectPages(total, target.pages)
+  if (wanted.length > cfg.render.maxPagesPerCall) {
+    throw new CorrectorToolError(
+      `at most ${cfg.render.maxPagesPerCall} pages per call (asked for ${wanted.length}); request them in batches`,
+      'TOO_MANY_PAGES',
+    )
+  }
+  const dpi = target.quality === 'detail' ? cfg.render.detailDpi : cfg.render.overviewDpi
+  const subdir = target.quality === 'detail' ? `pages/${dirKey}/detail` : `pages/${dirKey}`
+  await mkdir(ws.path(subdir), { recursive: true })
+  const pages: RenderedPage[] = []
+  for (const page of wanted) {
+    const base = ws.path(subdir, pageName(page))
+    if (!existsSync(`${base}.png`)) await renderOne(cfg, file.absolute, page, dpi, base, signal)
+    pages.push({ page, image: ws.rel(`${base}.png`), dpi })
+  }
+  if (!cfg.vision) {
+    for (const p of pages) p.ocrText = await ocrImage(cfg, ws.path(p.image), signal)
+    await ws.markOcrPages(pages.map((p) => `${role}:${p.page}`))
+  }
+  return { path: file.path, pageCount: total, pages, ocr: !cfg.vision }
+}
+
+/** Page size in PDF points, read from `pdftotext -bbox-layout`. */
+export async function pageSize(cfg: Config, pdf: string, page: number, signal?: AbortSignal): Promise<{ width: number; height: number }> {
+  const [bin, ...pre] = cfg.binaries.pdftotext
+  const result = await runChecked({
+    argv: [bin!, ...pre, '-bbox-layout', '-f', String(page), '-l', String(page), pdf, '-'],
+    timeoutMs: 60_000,
+    signal,
+  })
+  const m = /<page\s+width="([\d.]+)"\s+height="([\d.]+)"/.exec(result.stdout)
+  if (!m) throw new CorrectorToolError(`cannot determine the size of page ${page}`, 'RENDER_FAILED')
+  return { width: Number(m[1]), height: Number(m[2]) }
+}
+
+export interface CropResult {
+  cropId: string
+  image: string
+  page: number
+  dpi: number
+  bbox: [number, number, number, number]
+  ocrText?: string
+}
+
+export async function crop(
+  ws: JobWorkspace,
+  cfg: Config,
+  job: Job,
+  target: { role?: FileRole; path?: string; page: number; bbox: [number, number, number, number]; dpi?: number },
+  signal?: AbortSignal,
+): Promise<CropResult> {
+  const file = await resolveInput(ws, job, target)
+  if (file.kind !== 'pdf') throw new CorrectorToolError('crop is only supported for PDFs', 'FILE_TYPE_UNSUPPORTED')
+  const total = (await pdfPages(ws, cfg, file, signal)).length
+  selectPages(total, [target.page])
+  const [x, y, w, h] = target.bbox
+  if (x + w > 1.0001 || y + h > 1.0001 || w <= 0 || h <= 0) {
+    throw new CorrectorToolError('bbox must be [x, y, w, h] with 0 < w, h and x + w ≤ 1, y + h ≤ 1', 'VALIDATION_FAILED')
+  }
+  const dpi = Math.min(Math.max(target.dpi ?? cfg.render.detailDpi, 72), 600)
+  const size = await pageSize(cfg, file.absolute, target.page, signal)
+  const scale = dpi / 72
+  const region = {
+    x: Math.floor(x * size.width * scale),
+    y: Math.floor(y * size.height * scale),
+    w: Math.max(1, Math.ceil(w * size.width * scale)),
+    h: Math.max(1, Math.ceil(h * size.height * scale)),
+  }
+  const cropId = `c-${createHash('sha256').update(`${file.path}|${target.page}|${target.bbox.join(',')}|${dpi}`).digest('hex').slice(0, 10)}`
+  await mkdir(ws.path('crops'), { recursive: true })
+  const base = ws.path('crops', cropId)
+  if (!existsSync(`${base}.png`)) await renderOne(cfg, file.absolute, target.page, dpi, base, signal, region)
+  const result: CropResult = { cropId, image: ws.rel(`${base}.png`), page: target.page, dpi, bbox: target.bbox }
+  if (!cfg.vision) {
+    result.ocrText = await ocrImage(cfg, `${base}.png`, signal)
+    await ws.markOcrPages([`${target.role ?? 'submission'}:${target.page}`])
+  }
+  return result
+}

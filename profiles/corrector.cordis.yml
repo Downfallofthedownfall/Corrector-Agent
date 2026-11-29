@@ -1,0 +1,34 @@
+# Patch layered on the dsh `sdk` profile (docs/03 "插件挂载").
+#
+# dsh requires an ABSOLUTE plugin path, so the backend generates the real file
+# at ~/.corrector/dsh-patches/corrector.cordis.yml on every run (see
+# apps/server/src/harness/patch.ts). This template documents its shape and can
+# be used by hand, e.g.:
+#
+#   dsh sdk --patch ./profiles/corrector.cordis.yml   (after fixing the path)
+#
+# Checked against @deepseek-ai/dsh 0.2.2-rc.5.
+- insert:
+    - id: corrector
+      name: /absolute/path/to/Corrector-Agent/packages/dsh-plugin/dist/index.js
+      config:
+        jobsRoot: ~/.corrector/jobs
+        domainPacksDir: ~/.corrector/domain-packs
+        coursesDir: ~/.corrector/courses
+        vision: true              # false → OCR adapter, finding confidence capped at medium
+        render:
+          overviewDpi: 110
+          detailDpi: 220
+          maxPagesPerCall: 6
+        compute:
+          python: [python3]
+          node: [node]
+          timeoutMs: 20000
+          maxOutputBytes: 262144
+          requireSandbox: true    # refuse to run scripts when no dsh sandbox backend is mounted
+        binaries:
+          pdftotext: [pdftotext]  # must be Poppler (xpdf lacks -bbox-layout)
+          pdftoppm: [pdftoppm]
+        ocr:
+          adapter: none           # or: command, with command: [my-latex-ocr]
+          command: []

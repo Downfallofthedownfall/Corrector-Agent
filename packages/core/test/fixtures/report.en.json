@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "jobId": "01JDEMO000000000000000000B",
+  "lang": "en",
+  "header": {
+    "submissionPath": "demo-student/Physics/Physics W45.pdf",
+    "assignmentLabel": "Sheet 03",
+    "dueAt": "2026-11-14T10:00"
+  },
+  "taskOrder": ["1", "1a", "1b", "2", "2a", "2b"],
+  "formal": [
+    {
+      "version": 1, "id": "f-001", "taskId": null, "severity": "formal", "category": "formal", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 1 }],
+      "title": "Header incomplete",
+      "detail": "The header does not state the tutorial group.",
+      "status": "proposed", "origin": "agent"
+    }
+  ],
+  "priorComments": [
+    { "id": "p-01", "taskId": "2a", "quote": "The normal force points in the wrong direction." },
+    { "id": "p-02", "taskId": "1b", "quote": "Units are missing in the final result." }
+  ],
+  "assessments": [
+    {
+      "version": 1, "id": "a-01", "priorCommentId": "p-01", "verdict": "disagree", "confidence": "high", "status": "proposed",
+      "reason": "The normal force is perpendicular to the contact surface and points **towards the body**, i.e. upwards here: $\\vec N = N\\,\\vec e_y$ with $N > 0$."
+    },
+    {
+      "version": 1, "id": "a-02", "priorCommentId": "p-02", "verdict": "agree", "confidence": "high", "status": "proposed",
+      "reason": "Units are missing."
+    }
+  ],
+  "findings": [
+    {
+      "version": 1, "id": "f-002", "taskId": "2b", "severity": "error", "category": "result", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 6 }],
+      "title": "Angle in the wrong quadrant",
+      "detail": "The angle was computed with $\\arctan(y/x)$ without taking the quadrant into account.",
+      "evidence": "$$\\varphi = \\operatorname{atan2}(1.5,\\,-1) = 123.7^\\circ$$",
+      "fix": "$\\varphi = 123.7^\\circ$",
+      "verificationIds": ["v-001"], "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-003", "taskId": "1a", "severity": "error", "category": "units", "confidence": "medium",
+      "locations": [{ "file": "submission", "page": 2 }],
+      "title": "Wrong dimension of the constant B",
+      "detail": "The submission states $B = v_0/\\sqrt{m/k}$ in metres.",
+      "evidence": "| Quantity | Unit |\n|---|---|\n| $v_0$ | m/s |\n| $\\sqrt{m/k}$ | s |\n| $B$ | m/s² |",
+      "fix": "$B = v_0\\sqrt{m/k}$ has the unit m.",
+      "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-004", "taskId": "2a", "severity": "notation", "category": "notation", "confidence": "medium",
+      "locations": [{ "file": "submission", "page": 5 }],
+      "title": "Dot product written as a vector",
+      "detail": "$\\vec F \\cdot \\vec s$ is a scalar.",
+      "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-005", "taskId": "1b", "severity": "typo", "category": "language", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 3, "quote": "acceleraton" }],
+      "title": "Typo", "detail": "", "fix": "acceleration",
+      "status": "proposed", "origin": "agent"
+    }
+  ],
+  "verified": [
+    { "taskId": "1b", "statement": "1b: $t = 2.04\\,\\mathrm{s}$", "verificationId": "v-002" }
+  ],
+  "summary": {
+    "lang": "en",
+    "markdown": "Solid submission overall. Main issues: wrong quadrant in 2b and a dimension error in 1a. The prior comment on the normal force in 2a does not hold."
+  }
+}

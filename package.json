@@ -1,0 +1,23 @@
+{
+  "name": "corrector-agent",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter \"./packages/**\" --filter \"./apps/**\" run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "oxlint --deny-warnings packages apps",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "corrector": "node --conditions=@corrector/source apps/server/src/cli/main.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "oxlint": "1.95.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

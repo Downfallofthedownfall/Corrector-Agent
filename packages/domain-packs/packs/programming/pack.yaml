@@ -1,0 +1,18 @@
+id: programming
+name: { de: Programmierung, zh: 编程, en: Programming }
+detect:
+  fileTypes: [py, js, ts, java, c, cpp, rs, go, ipynb]
+  keywords: [def, class, function, return, import, pytest, unittest, Algorithmus, algorithm, Laufzeit, complexity]
+reviewDimensions: [completeness, result, method, reasoning, notation, language]
+verification:
+  numeric: false
+  symbolic: false
+  units: false
+  tests: true
+compute:
+  pythonPackages: [pytest]
+network: []
+allowSubmissionCode: true
+formalChecks:
+  - id: placeholders
+    patterns: ['TODO', 'FIXME', 'NotImplementedError']

@@ -1,0 +1,15 @@
+id: writing
+name: { de: Schreiben, zh: 写作, en: Writing }
+detect:
+  fileTypes: [md, txt, docx, tex]
+  keywords: [Essay, Argument, These, Fazit, Einleitung, thesis, argument, conclusion, introduction, paragraph]
+reviewDimensions: [completeness, reasoning, language, formal]
+verification:
+  numeric: false
+  symbolic: false
+  units: false
+  tests: false
+network: []
+formalChecks:
+  - id: placeholders
+    patterns: ['\?\?\?', 'TODO', '\[citation needed\]']

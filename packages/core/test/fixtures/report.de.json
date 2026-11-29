@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "jobId": "01JDEMO000000000000000000A",
+  "lang": "de",
+  "header": {
+    "submissionPath": "demo-student/Physik/Physik W45.pdf",
+    "assignmentLabel": "Blatt 03",
+    "dueAt": "2026-11-14T10:00"
+  },
+  "taskOrder": ["1", "1a", "1b", "1c", "2", "2a", "2b", "2c", "3", "3a", "3b", "4", "4a"],
+  "formal": [
+    {
+      "version": 1, "id": "f-001", "taskId": null, "severity": "formal", "category": "formal", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 1 }],
+      "title": "Kopfzeile unvollständig",
+      "detail": "In der Kopfzeile fehlt die Matrikelnummer.",
+      "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-002", "taskId": "3b", "severity": "formal", "category": "formal", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 9, "quote": "t_2 = ???" }],
+      "title": "Platzhalter übrig",
+      "detail": "In 3b steht noch `t_2 = ???`.",
+      "status": "proposed", "origin": "agent"
+    }
+  ],
+  "priorComments": [
+    { "id": "p-01", "taskId": "2a", "quote": "Die Normalkraft zeigt in die falsche Richtung, sie müsste nach unten zeigen." },
+    { "id": "p-02", "taskId": "3b", "quote": "Hier fehlt an beiden Stellen der Grenzwert." },
+    { "id": "p-03", "taskId": "1c", "quote": "Einheit fehlt beim Endergebnis." },
+    { "id": "p-04", "taskId": "4", "quote": "Was ist hier falsch? Das Ergebnis kommt mir komisch vor.", "asksAgent": true }
+  ],
+  "assessments": [
+    {
+      "version": 1, "id": "a-01", "priorCommentId": "p-01", "verdict": "disagree", "confidence": "high", "status": "proposed",
+      "reason": "Die Normalkraft steht senkrecht auf der Kontaktfläche und zeigt **zum betrachteten Körper hin**, also hier nach oben: $\\vec N = N\\,\\vec e_y$ mit $N > 0$. Die Skizze ist korrekt."
+    },
+    {
+      "version": 1, "id": "a-02", "priorCommentId": "p-02", "verdict": "partially", "confidence": "medium", "status": "proposed",
+      "reason": "Der Grenzwert wird nur bei $t \\to 0$ gebraucht, weil der Ausdruck dort nicht definiert ist. Bei $t = T$ ist die Funktion stetig, dort darf direkt eingesetzt werden."
+    },
+    {
+      "version": 1, "id": "a-03", "priorCommentId": "p-03", "verdict": "agree", "confidence": "high", "status": "proposed",
+      "reason": "Einheit fehlt."
+    },
+    {
+      "version": 1, "id": "a-04", "priorCommentId": "p-04", "verdict": "agree", "confidence": "high", "status": "proposed",
+      "reason": "Das Ergebnis ist tatsächlich falsch.",
+      "answer": "Beim Umformen wurde $\\frac{a}{r_1} - \\frac{a}{r_2}$ zu $a(r_1 - r_2)$ statt zu $a\\,\\frac{r_2 - r_1}{r_1 r_2}$ vereinfacht.",
+      "verificationIds": ["v-004"]
+    }
+  ],
+  "findings": [
+    {
+      "version": 1, "id": "f-003", "taskId": "2b", "severity": "error", "category": "result", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 6, "quote": "\\varphi = 134^\\circ" }],
+      "title": "Winkel im falschen Quadranten",
+      "detail": "Der Winkel wurde mit $\\arctan(y/x)$ berechnet, ohne den Quadranten zu beachten.",
+      "evidence": "$$\\varphi = \\operatorname{atan2}(1{,}5;\\,-1) = 123{,}7^\\circ$$",
+      "fix": "$\\varphi = 123{,}7^\\circ$",
+      "verificationIds": ["v-001"], "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-004", "taskId": "1b", "severity": "error", "category": "derivation", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 3 }],
+      "title": "Einsetzen um eine Zehnerpotenz falsch",
+      "detail": "Das Endergebnis stimmt, aber in der Zeile davor steht $0{,}0651$ statt $0{,}651$.",
+      "evidence": "| Größe | Abgabe | richtig |\n|---|---|---|\n| $\\sin\\alpha$ | $0{,}0651$ | $0{,}651$ |\n| $F$ | $4{,}2\\,\\mathrm{N}$ | $4{,}2\\,\\mathrm{N}$ |",
+      "fix": "Zwischenschritt mit $0{,}651$ schreiben.",
+      "verificationIds": ["v-002"], "status": "accepted", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-005", "taskId": "3a", "severity": "error", "category": "method", "confidence": "medium",
+      "locations": [{ "file": "submission", "page": 8 }],
+      "title": "Zeit über Wegstreckenanteil berechnet",
+      "detail": "Die Zeit bis $x = A/2$ wurde als $T/4 \\cdot \\tfrac12$ angesetzt. Die Geschwindigkeit ist bei einer harmonischen Schwingung aber nicht konstant.",
+      "evidence": "Aus $x(t) = A\\cos(\\omega t)$ folgt $t = \\frac{1}{\\omega}\\arccos\\tfrac12 = \\frac{T}{6}$.",
+      "fix": "$t = T/6$",
+      "status": "edited", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-006", "taskId": "2a", "severity": "error", "category": "reasoning", "confidence": "low",
+      "locations": [{ "file": "submission", "page": 5 }],
+      "title": "Unsichere Vermutung",
+      "detail": "Möglicherweise falsches Vorzeichen.",
+      "evidence": "Nicht eindeutig lesbar.", "fix": "Vorzeichen prüfen.",
+      "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-007", "taskId": "4a", "severity": "error", "category": "result", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 11 }],
+      "title": "Vom Nutzer verworfen",
+      "detail": "Dieser Eintrag wurde abgelehnt.",
+      "evidence": "—", "fix": "—", "verificationIds": ["v-003"],
+      "status": "rejected", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-008", "taskId": "2c", "severity": "notation", "category": "notation", "confidence": "medium",
+      "locations": [{ "file": "submission", "page": 7 }],
+      "title": "Skalarprodukt als Vektor geschrieben",
+      "detail": "$\\vec F \\cdot \\vec s$ ist ein Skalar, nicht $\\vec W$.",
+      "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-009", "taskId": "4a", "severity": "notation", "category": "notation", "confidence": "medium",
+      "locations": [{ "file": "submission", "page": 11 }],
+      "title": "Partielle Ableitung mit d geschrieben",
+      "detail": "Bei mehreren Variablen $\\partial V/\\partial x$ statt $dV/dx$ (Hinweis von @tutor-bot, siehe auch `@keep-me`).",
+      "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-010", "taskId": "1a", "severity": "typo", "category": "language", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 2, "quote": "Geschwindikeit" }],
+      "title": "Tippfehler", "detail": "", "fix": "Geschwindigkeit",
+      "status": "proposed", "origin": "agent"
+    },
+    {
+      "version": 1, "id": "f-011", "taskId": "3a", "severity": "typo", "category": "language", "confidence": "high",
+      "locations": [{ "file": "submission", "page": 8, "quote": "Beschleunigng" }],
+      "title": "Tippfehler", "detail": "", "fix": "Beschleunigung",
+      "status": "proposed", "origin": "agent"
+    }
+  ],
+  "verified": [
+    { "taskId": "2a", "statement": "2a: $N = 19{,}6\\,\\mathrm{N}$", "verificationId": "v-005" },
+    { "taskId": "1a", "statement": "1a: $v_0 = 12{,}5\\,\\mathrm{m/s}$", "verificationId": "v-002" },
+    { "taskId": "3c", "statement": "3c: $E = 0{,}45\\,\\mathrm{J}$" }
+  ],
+  "summary": {
+    "lang": "zh",
+    "markdown": "整体完成度不错。主要问题：2b 角度象限错误，3a 用路程占比求时间（方法错误），1b 中间步骤数量级错误。初审中关于 2a 法向力方向的判断不成立。"
+  }
+}

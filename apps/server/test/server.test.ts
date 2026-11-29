@@ -1,0 +1,147 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parse as parseYaml } from 'yaml'
+import { describe, expect, it } from 'vitest'
+import { childEnv, notificationToEvents } from '../src/harness/driver.ts'
+import { patchYaml, pluginEntry } from '../src/harness/patch.ts'
+import { kickoffPrompt } from '../src/harness/prompt.ts'
+import { loadConfig } from '../src/config.ts'
+import { intake } from '../src/intake.ts'
+import { JobStore } from '../src/jobs/store.ts'
+import { RepoCache } from '../src/repos/cache.ts'
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim()
+
+function setup() {
+  const root = mkdtempSync(join(tmpdir(), 'corrector-server-'))
+  const home = join(root, 'home')
+  const repo = join(root, 'course-repo')
+  mkdirSync(join(repo, 'anna', 'Physik'), { recursive: true })
+  mkdirSync(join(repo, 'Ubungen', 'Physik'), { recursive: true })
+  writeFileSync(join(repo, 'anna', 'Physik', 'Physik W45.pdf'), '%PDF-1.4 submission')
+  writeFileSync(join(repo, 'Ubungen', 'Physik', 'Blatt03.pdf'), '%PDF-1.4 assignment')
+  git(repo, 'init', '-q')
+  git(repo, 'add', '.')
+  git(repo, 'commit', '-q', '-m', 'init')
+  return { root, home, repo }
+}
+
+describe('config', () => {
+  it('fills defaults under CORRECTOR_HOME and reads config.yaml', async () => {
+    const { home } = setup()
+    mkdirSync(home, { recursive: true })
+    writeFileSync(join(home, 'config.yaml'), 'model: { id: deepseek-v4-pro, vision: false }\ndefaults: { reportLang: de, summaryLang: zh }\n')
+    const config = await loadConfig(home)
+    expect(config.model).toMatchObject({ provider: 'deepseek-official', id: 'deepseek-v4-pro', vision: false })
+    expect(config.jobsRoot).toBe(join(home, 'jobs'))
+    expect(existsSync(config.dshHome)).toBe(true)
+    expect(config.defaults.summaryLang).toBe('zh')
+  })
+})
+
+describe('intake with a local git repository', () => {
+  it('pins a worktree to the commit, hashes inputs and stores a draft job', async () => {
+    const { home, repo } = setup()
+    const config = await loadConfig(home)
+    const store = new JobStore(config.jobsRoot)
+    const repos = new RepoCache({ reposRoot: config.reposRoot, git: ['git'], gh: ['gh'] })
+    const head = git(repo, 'rev-parse', 'HEAD')
+
+    const job = await intake(
+      { config, store, repos },
+      {
+        repo: { kind: 'local', path: repo },
+        submission: { path: 'anna/Physik/Physik W45.pdf' },
+        assignment: { path: 'Ubungen/Physik/Blatt03.pdf' },
+        priorReview: { kind: 'text', body: '1a) Vorzeichen falsch?' },
+        reportLang: 'de',
+        summaryLang: 'zh',
+        feedback: { mode: 'gui' },
+      },
+    )
+    expect(job.status).toBe('draft')
+    expect(job.snapshot.commitSha).toBe(head)
+    expect(job.snapshot.files.map((f) => [f.role, f.path])).toEqual([
+      ['submission', 'anna/Physik/Physik W45.pdf'],
+      ['assignment', 'Ubungen/Physik/Blatt03.pdf'],
+    ])
+    expect(job.snapshot.files[0]!.sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(job.snapshot.priorReview?.body).toBe('1a) Vorzeichen falsch?')
+    expect(job.stages.find((s) => s.id === 'intake')?.status).toBe('done')
+    // The worktree is a pinned checkout outside the job directory.
+    expect(job.snapshot.worktreePath.startsWith(config.jobsRoot)).toBe(false)
+    expect(git(job.snapshot.worktreePath, 'rev-parse', 'HEAD')).toBe(head)
+
+    // Later commits do not change the job's snapshot.
+    writeFileSync(join(repo, 'anna', 'Physik', 'Physik W45.pdf'), '%PDF-1.4 changed')
+    git(repo, 'commit', '-q', '-am', 'change')
+    expect(readFileSync(join(job.snapshot.worktreePath, 'anna', 'Physik', 'Physik W45.pdf'), 'utf8')).toBe('%PDF-1.4 submission')
+
+    expect((await store.list()).map((j) => j.id)).toEqual([job.id])
+    expect(kickoffPrompt(job)).toContain(`Grade job ${job.id}.`)
+    expect(kickoffPrompt(job)).toContain('Prior review: present.')
+  })
+
+  it('fails clearly on missing inputs and on a missing assignment', async () => {
+    const { home, repo } = setup()
+    const config = await loadConfig(home)
+    const deps = { config, store: new JobStore(config.jobsRoot), repos: new RepoCache({ reposRoot: config.reposRoot, git: ['git'], gh: ['gh'] }) }
+    const base = { repo: { kind: 'local' as const, path: repo }, reportLang: 'de' as const, summaryLang: 'de' as const, feedback: { mode: 'gui' as const } }
+    await expect(intake(deps, { ...base, submission: { path: 'nope.pdf' }, assignment: { path: 'Ubungen/Physik/Blatt03.pdf' } })).rejects.toMatchObject({ code: 'FILE_NOT_FOUND' })
+    await expect(intake(deps, { ...base, submission: { path: 'anna/Physik/Physik W45.pdf' } })).rejects.toMatchObject({ code: 'ASSIGNMENT_REQUIRED' })
+  })
+})
+
+describe('job store', () => {
+  it('rejects malformed ids and updates status', async () => {
+    const { home } = setup()
+    const config = await loadConfig(home)
+    const store = new JobStore(config.jobsRoot)
+    expect(() => store.dir('../x')).toThrow(/invalid job id/)
+    expect(store.newId()).toMatch(/^[0-9A-Z]{26}$/)
+  })
+})
+
+describe('harness integration helpers', () => {
+  it('generates a patch that mounts the plugin by absolute path with its config', async () => {
+    const { home } = setup()
+    const config = await loadConfig(home)
+    const yaml = patchYaml(config, '/abs/packages/dsh-plugin/dist/index.js')
+    const patch = parseYaml(yaml) as { insert: { id: string; name: string; config: Record<string, unknown> }[] }[]
+    const entry = patch[0]!.insert[0]!
+    expect(entry.id).toBe('corrector')
+    expect(entry.name).toBe('/abs/packages/dsh-plugin/dist/index.js')
+    expect(entry.config).toMatchObject({ jobsRoot: config.jobsRoot, vision: true })
+    expect(pluginEntry().replace(/\\/g, '/')).toMatch(/packages\/dsh-plugin\/(src\/index\.ts|dist\/index\.js)$/)
+  })
+
+  it('strips GitHub tokens from the dsh environment and loads sources in development', () => {
+    const env = childEnv('/x/src/index.ts', { PATH: '/bin', GH_TOKEN: 'a', github_token: 'b', DEEPSEEK_API_KEY: 'k', NODE_OPTIONS: '--max-old-space-size=4096' })
+    expect(env.GH_TOKEN).toBeUndefined()
+    expect(env.github_token).toBeUndefined()
+    expect(env.DEEPSEEK_API_KEY).toBe('k')
+    expect(env.NODE_OPTIONS).toBe('--max-old-space-size=4096 --conditions=@corrector/source')
+    expect(childEnv('/x/dist/index.js', { PATH: '/bin' }).NODE_OPTIONS).toBeUndefined()
+  })
+
+  it('maps session events to GUI events', () => {
+    const started = new Map<string, number>()
+    const call = notificationToEvents(
+      { method: 'session.event', params: { sessionId: 's', event: { type: 'tool/call', data: { callId: 'c1', name: 'corrector_job_info', arguments: '{"jobId":"J"}' } } } },
+      started,
+    )
+    expect(call).toEqual([{ type: 'tool.call', callId: 'c1', name: 'corrector_job_info', argsPreview: '{"jobId":"J"}' }])
+    const result = notificationToEvents(
+      {
+        method: 'session.event',
+        params: { sessionId: 's', event: { type: 'tool/result', data: { message: { toolCallId: 'c1', isError: true, content: [{ type: 'text', text: 'Error: x' }] } } } },
+      },
+      started,
+    )
+    expect(result[0]).toMatchObject({ type: 'tool.result', callId: 'c1', ok: false, preview: 'Error: x' })
+    expect(notificationToEvents({ method: 'session.status', params: {} }, started)).toEqual([])
+  })
+})

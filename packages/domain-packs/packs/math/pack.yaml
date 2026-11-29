@@ -1,0 +1,18 @@
+id: math
+name: { de: Mathematik, zh: 数学, en: Mathematics }
+detect:
+  fileTypes: [pdf, md, tex]
+  keywords: [Beweis, Satz, Lemma, Folgerung, Funktion, Integral, Matrix, proof, theorem, lemma, corollary, integral, matrix]
+reviewDimensions: [completeness, result, derivation, method, reasoning, notation, language]
+verification:
+  numeric: true
+  symbolic: true
+  units: false
+  tests: false
+compute:
+  pythonPackages: [numpy, sympy]
+network: []
+formalChecks:
+  - id: placeholders
+    patterns: ['\?\?\?', 'TODO', '\bxxx\b']
+  - id: truncated-content

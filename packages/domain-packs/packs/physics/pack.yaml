@@ -1,0 +1,21 @@
+id: physics
+name: { de: Physik, zh: 物理, en: Physics }
+detect:
+  fileTypes: [pdf, md, tex]
+  keywords: [Kraft, Energie, Impuls, Schwingung, Potential, Geschwindigkeit, Beschleunigung, force, energy, momentum, velocity, acceleration, oscillation]
+reviewDimensions: [completeness, result, derivation, method, reasoning, notation, units, approximation, language]
+verification:
+  numeric: true
+  symbolic: optional
+  units: true
+  tests: false
+compute:
+  pythonPackages: [numpy, sympy, scipy]
+network: []
+formalChecks:
+  - id: placeholders
+    patterns: ['\?\?\?', 'TODO', '\bxxx\b']
+  - id: truncated-content
+    description: Lines or formulas cut off at the page edge
+  - id: foreign-language-fragments
+    description: Sentences in a language other than the submission's
