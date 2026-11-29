@@ -24,6 +24,7 @@ import {
   getPriorReview,
   jobInfo,
   listFiles,
+  loadJobContext,
   parseOrThrow,
   setFormalChecks,
   setPriorComments,
@@ -398,21 +399,43 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
 
     defineTool({
       name: 'corrector_add_verified',
-      description: 'Stage 5. Record a result of the submission that you verified as correct (listed under "verified correct").',
+      description:
+        'Stage 5. Record a result of the submission that you verified as correct (listed under "verified correct"). ' +
+        'Pass the verificationId of a corrector_compute run and the labels of its claims that confirm the result; ' +
+        "each claim's expected value must be the submission's value as written. Claims are re-checked: the value " +
+        'must match within 1e-3 relative or be a correct rounding of the computed value. Numeric domain packs ' +
+        'require claims. If a claim fails, record a finding instead. Show exactly the confirmed values in the statement.',
       parameters: {
         jobId: jobIdParam,
         taskId: { type: 'string', required: true },
         statement: { type: 'string', required: true, description: "e.g. '2a: $4\\,\\mathrm{m}$'" },
         verificationId: { type: 'string' },
+        claims: {
+          type: 'array',
+          items: { type: 'string' },
+          description: "Labels of passing claims in verificationId, e.g. ['2a s']",
+        },
       },
-      output: { schema: json, render: () => text('Recorded.') },
+      output: {
+        schema: json,
+        render: (_a, v) => {
+          const r = v as { warnings?: string[] }
+          return text(`Recorded.${r.warnings?.length ? `\nWarnings:\n- ${r.warnings.join('\n- ')}` : ''}`)
+        },
+      },
       async execute(args) {
-        const { ws } = await running(deps, args.jobId)
-        return (await addVerified(ws, {
-          taskId: args.taskId,
-          statement: args.statement,
-          ...(args.verificationId ? { verificationId: args.verificationId } : {}),
-        })) as never
+        const { ws, job } = await running(deps, args.jobId)
+        const { pack } = await loadJobContext(cfg, job)
+        return (await addVerified(
+          ws,
+          {
+            taskId: args.taskId,
+            statement: args.statement,
+            ...(args.verificationId ? { verificationId: args.verificationId } : {}),
+            ...(args.claims?.length ? { claims: args.claims } : {}),
+          },
+          { requireClaims: pack?.manifest.verification.numeric ?? false },
+        )) as never
       },
     }),
 

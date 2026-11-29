@@ -278,7 +278,7 @@ describe('prior review and finalize', () => {
       confidence: 'medium',
     })
     const v = await runCompute(ws, t.config, { runtime: 'node', script: 'console.log("1a F = 4.2")', claims: [{ label: '1a F', expected: '4,2' }] }, null)
-    await addVerified(ws, { taskId: '1a', statement: '1a: $F = 4{,}2\\,\\mathrm{N}$', verificationId: v.id })
+    await addVerified(ws, { taskId: '1a', statement: '1a: $F = 4{,}2\\,\\mathrm{N}$', verificationId: v.id, claims: ['1a F'] }, { requireClaims: true })
     await addFinding(ws, t.job, finding({ taskId: '2', confidence: 'high', verificationIds: [v.id], category: 'result' }))
     await addFinding(ws, t.job, {
       taskId: '2', severity: 'formal', category: 'formal', confidence: 'high',
@@ -291,6 +291,7 @@ describe('prior review and finalize', () => {
     expect(report.header).toMatchObject({ submissionPath: 'demo/Physik/Physik W45.pdf', assignmentLabel: 'Blatt 03', dueAt: '2026-11-14T10:00' })
     expect(report.formal.map((f) => f.title)).toEqual(['Platzhalter übrig'])
     expect(report.assessments).toHaveLength(2)
+    expect(report.verified.map((r) => r.claims)).toEqual([['1a F']])
     expect(report.taskOrder).toEqual(['1', '1a', '1b', '2'])
     const md = readFileSync(join(ws.dir, 'report.de.md'), 'utf8')
     expect(md).toContain('## A) Anmerkungen zu den bisherigen Kommentaren')

@@ -22,16 +22,58 @@ export interface ComputeInput {
   kind?: Verification['kind']
 }
 
+/** Default relative tolerance of a claim. */
+export const DEFAULT_CLAIM_TOLERANCE = 1e-3
+
+/** Bring a written number into plain JS form: decimal comma → point, ×10^n / \cdot10^{n} → e-notation, U+2212 → '-'. */
+function normalizeNumberText(text: string): string {
+  let s = text.trim().replace(/\\,|\s| | /g, '').replace(/−/g, '-')
+  s = s.replace(/\{,\}/g, '.').replace(/^\$|\$$/g, '')
+  s = s.replace(/(?:\\cdot|\\times|·|×|\*)10\^\{?([-+]?\d+)\}?/, 'e$1')
+  if (/^[-+]?\d+,\d+(e[-+]?\d+)?$/i.test(s)) s = s.replace(',', '.')
+  return s
+}
+
+const NUMBER = /^[-+]?(?:(\d+)(?:\.(\d*))?|\.(\d+))(e[-+]?\d+)?/i
+
 /** Parse a number written with a decimal comma or point, optionally with ×10^ / e notation. */
 export function parseNumber(text: string): number | null {
-  let s = text.trim().replace(/\\,|\s| | /g, '')
-  s = s.replace(/\{,\}/g, '.').replace(/^\$|\$$/g, '')
-  s = s.replace(/(?:\\cdot|\\times|·|×|\*)10\^\{?(-?\d+)\}?/, 'e$1')
-  if (/^[-+]?\d+,\d+(e[-+]?\d+)?$/i.test(s)) s = s.replace(',', '.')
-  const m = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?/i.exec(s)
+  const m = NUMBER.exec(normalizeNumberText(text))
   if (!m) return null
   const value = Number(m[0])
   return Number.isFinite(value) ? value : null
+}
+
+/**
+ * Half a unit in the last written digit: '4.50e8' → 0.005e8, '17' → 0.5, '98,01' → 0.005.
+ * A value that is a correct rounding of the exact result lies within this distance of it.
+ */
+export function roundingHalfUnit(text: string): number | null {
+  const m = NUMBER.exec(normalizeNumberText(text))
+  if (!m) return null
+  const decimals = (m[2] ?? m[3] ?? '').length
+  const exponent = m[4] ? Number(m[4].slice(1)) : 0
+  return 0.5 * 10 ** (exponent - decimals)
+}
+
+/**
+ * Does `actual` (computed) confirm `expected` (written in the submission)? Numbers match within the
+ * relative tolerance or when `expected` is a correct rounding of `actual`; anything else must be equal text.
+ */
+export function claimMatches(expected: string, actual: string, tolerance = DEFAULT_CLAIM_TOLERANCE): boolean {
+  const e = parseNumber(expected)
+  const a = parseNumber(actual)
+  if (e !== null && a !== null) {
+    const relative = tolerance * Math.max(Math.abs(e), Math.abs(a), 1e-12)
+    const rounding = (roundingHalfUnit(expected) ?? 0) * (1 + 1e-9)
+    return Math.abs(a - e) <= Math.max(relative, rounding)
+  }
+  return actual !== '' && actual === expected.trim()
+}
+
+/** Re-check a recorded claim with the default tolerance (a looser custom tolerance does not count). */
+export function claimHoldsStrictly(claim: Pick<VerificationClaim, 'expected' | 'actual'>): boolean {
+  return claimMatches(claim.expected, claim.actual)
 }
 
 /** `label = value` / `label: value` lines from stdout (last occurrence wins). */
@@ -48,13 +90,7 @@ export function checkClaims(stdout: string, claims: readonly ClaimInput[]): Veri
   const values = parseOutputValues(stdout)
   return claims.map((claim) => {
     const actual = values.get(claim.label) ?? ''
-    const e = parseNumber(claim.expected)
-    const a = parseNumber(actual)
-    let ok: boolean
-    if (e !== null && a !== null) {
-      const tol = claim.tolerance ?? 1e-3
-      ok = Math.abs(a - e) <= tol * Math.max(Math.abs(e), Math.abs(a), 1e-12)
-    } else ok = actual !== '' && actual === claim.expected.trim()
+    const ok = claimMatches(claim.expected, actual, claim.tolerance ?? DEFAULT_CLAIM_TOLERANCE)
     return { label: claim.label, expected: claim.expected, actual, ok }
   })
 }

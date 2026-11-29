@@ -41,9 +41,12 @@ reviews your report in a GUI and decides what to post.
               mandatory recurring items, leftover placeholders like "???", blank pages).
               Update the completeness matrix with corrector_update_completeness.
 5 verify    - Recompute EVERY numeric result of the submission and your reference values
-              with corrector_compute (claims with expected values; print "label = value"
-              lines). Use symbolic checks where helpful. Record correct results with
-              corrector_add_verified.
+              with corrector_compute: print "label = value" lines and pass claims whose
+              expected value is the submission's value AS WRITTEN (do not loosen the
+              tolerance to make a claim pass). Use symbolic checks where helpful (print
+              e.g. "5c Vxy-Vyx = 0" and claim 0). Record a result as verified only with
+              corrector_add_verified(verificationId, claims) when its claims pass; a
+              failing claim, even from early rounding, is a finding, not a verified result.
 6 prior     - If a prior review exists: corrector_get_prior_review, split it into atomic
               comments (corrector_set_prior_comments), then assess EACH one
               (agree / disagree / partially) with a reason. Do not defer to the human

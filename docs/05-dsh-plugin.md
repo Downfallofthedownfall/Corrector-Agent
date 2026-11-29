@@ -51,7 +51,7 @@ export function apply(ctx: Context, config: Config) {
 | `corrector_get_prior_review` | 6 | `jobId` | intake 时抓取的初审原文（正文和评论） | 无（**不联网**，读快照） |
 | `corrector_set_prior_comments` | 6 | `jobId, comments: PriorComment[]` | 带 id 的列表 | 写 `prior.json` |
 | `corrector_add_assessment` | 6 | `Assessment` 去掉 `id/status` 后的字段 | `{ id }` | 追加 `assessments.jsonl` |
-| `corrector_add_verified` | 5 | `jobId, taskId, statement, verificationId?` | `{ ok }` | 追加 `verified.jsonl` |
+| `corrector_add_verified` | 5 | `jobId, taskId, statement, verificationId?, claims?: string[]` | `{ ok, warnings }`；claims 不成立时报错 | 追加 `verified.jsonl` |
 | `corrector_stage` | 全部 | `jobId, stage: StageId, status, note?` | `{ ok }` | 更新 `job.json` 的 `stages` |
 | `corrector_finalize_report` | 7 | `jobId, header, summaryMarkdown` | `{ ok: true, reportPath }` 或 `{ ok: false, problems[] }` | 写 `report.json` 和 `report.<lang>.md` |
 
@@ -64,6 +64,10 @@ export function apply(ctx: Context, config: Config) {
 - 每条 `PriorComment` 都有对应的 `Assessment`；`asksAgent` 为 true 的必须有 `answer`
 - 如果 Domain Pack 开启了 `numeric: true`，每道有数值结果的题至少有一条 `Verification`，或一条 `VerifiedResult`
 - 报告语言的软检查（只给警告）
+
+### "已核对无误"必须有复核支撑
+
+模型不能凭目测把结果列为"已核对"：`corrector_add_verified` 要求给出 `verificationId` 和该次 `corrector_compute` 里的 claim 标签（数值类 Domain Pack 强制，其余可选）。每条 claim 会按默认标准重新比对：相对误差 ≤ 1e-3，或者提交里的数值恰好是计算值的正确舍入（以最后一位有效数字的半个单位为界，例如 4.47 写成 `4.5` 算对，4.45 写成 `4,50` 算错）。模型自己放宽的容差在这里不算数。不成立时工具报错，提示改记为一条发现。`corrector_finalize_report` 会再检查一遍，没有支撑的条目不进报告，只给出警告。
 
 ### 示例：`corrector_compute`
 

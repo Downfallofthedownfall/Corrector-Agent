@@ -8,10 +8,11 @@ import {
   renderReportMarkdown,
   renderSummaryMarkdown,
   validateFinding,
+  type VerifiedResult,
 } from '@corrector/core'
 import { requiredFormalCheckIds } from '@corrector/domain-packs'
 import type { Config } from './config.ts'
-import { loadJobContext, notChecked } from './ops.ts'
+import { loadJobContext, notChecked, verifiedSupportProblem } from './ops.ts'
 import type { JobWorkspace } from './store.ts'
 
 export interface FinalizeHeader {
@@ -52,7 +53,15 @@ export async function finalizeReport(
 
   const findings = await ws.readFindings()
   const verifications = await ws.readVerifications()
-  const verified = await ws.readVerified()
+  // Only results backed by passing claims may be listed as "verified correct" (entries from
+  // older runs that are not are left out rather than blocking the report).
+  const requireClaims = pack?.manifest.verification.numeric ?? false
+  const verified: VerifiedResult[] = []
+  for (const entry of await ws.readVerified()) {
+    const problem = verifiedSupportProblem(entry, verifications, requireClaims)
+    if (problem) warnings.push(`verified result for ${entry.taskId} left out of the report: ${problem}`)
+    else verified.push(entry)
+  }
   const ctx = {
     taskIds: new Set(flattenTaskIds(structure.assignment.tasks)),
     verificationIds: new Set(verifications.map((v) => v.id)),

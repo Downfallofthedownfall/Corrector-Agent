@@ -18,6 +18,7 @@ export interface ToolHealth {
   ok: boolean
   version: string | null
   hint?: string
+  optional?: boolean
 }
 
 export interface HealthResponse {

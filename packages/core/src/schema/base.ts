@@ -33,7 +33,12 @@ export const RepoRefSchema = z.discriminatedUnion('kind', [
     /** Defaults to the remote default branch. */
     ref: z.string().min(1).optional(),
   }),
-  z.object({ kind: z.literal('local'), path: z.string().min(1) }),
+  z.object({
+    kind: z.literal('local'),
+    path: z.string().min(1),
+    /** Branch, tag or commit of a local git repository (default: HEAD). */
+    ref: z.string().min(1).optional(),
+  }),
 ])
 export type RepoRef = z.infer<typeof RepoRefSchema>
 

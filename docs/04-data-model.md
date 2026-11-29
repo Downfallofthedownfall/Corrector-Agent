@@ -12,7 +12,7 @@ type Confidence = 'high' | 'medium' | 'low'
 
 type RepoRef =
   | { kind: 'github'; owner: string; repo: string; ref?: string }   // ref 默认取远端默认分支
-  | { kind: 'local'; path: string }
+  | { kind: 'local'; path: string; ref?: string }                 // ref 默认 HEAD（必须是 git 仓库）
 
 interface FileRef {
   path: string            // 相对仓库根目录
@@ -200,6 +200,7 @@ interface VerifiedResult {
   taskId: string
   statement: string          // 例如 '2a: $4\\,\\mathrm{m}$'
   verificationId?: string
+  claims?: string[]          // verificationId 中确认该结果的 claim 标签；数值类 pack 必填，且须按默认标准成立
 }
 
 interface Report {

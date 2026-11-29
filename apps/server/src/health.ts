@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { listDomainPacks } from '@corrector/domain-packs'
 import { run, toolVersion } from '@corrector/runner'
 import { modelAdvice, type ServerConfig } from './config.ts'
 import { SecretStore } from './secrets.ts'
@@ -8,6 +9,35 @@ export interface ToolHealth {
   ok: boolean
   version: string | null
   hint?: string
+  /** A failed optional check degrades one feature (e.g. one domain pack) and does not fail `doctor`. */
+  optional?: boolean
+}
+
+const FIND_MODULES = 'import importlib.util,sys\nprint(",".join(m for m in sys.argv[1:] if importlib.util.find_spec(m) is None))'
+
+/** Python modules each domain pack declares under compute.pythonPackages, checked with the configured interpreter. */
+export async function checkPackPythonModules(config: ServerConfig): Promise<ToolHealth[]> {
+  const packs = await listDomainPacks({ userDir: config.domainPacksDir }).catch(() => [])
+  const wanted = packs.filter((p) => p.manifest.compute.pythonPackages.length > 0)
+  if (wanted.length === 0) return []
+  const modules = [...new Set(wanted.flatMap((p) => p.manifest.compute.pythonPackages))]
+  const [bin, ...pre] = config.compute.python
+  const r = await run({ argv: [bin!, ...pre, '-I', '-c', FIND_MODULES, ...modules], timeoutMs: 30_000 }).catch(() => null)
+  if (!r || r.exitCode !== 0) return []
+  const missing = new Set(r.stdout.trim().split(',').filter(Boolean))
+  return wanted.map((p): ToolHealth => {
+    const needed = p.manifest.compute.pythonPackages
+    const absent = needed.filter((m) => missing.has(m))
+    return {
+      name: `python:${p.manifest.id}`,
+      ok: absent.length === 0,
+      version: needed.join(', '),
+      optional: true,
+      ...(absent.length
+        ? { hint: `missing ${absent.join(', ')}: \`${bin} -m pip install ${absent.join(' ')}\` (needed for verification scripts of the ${p.manifest.id} pack)` }
+        : {}),
+    }
+  })
 }
 
 const HINTS: Record<string, string> = {
@@ -44,6 +74,7 @@ export async function checkHealth(config: ServerConfig): Promise<ToolHealth[]> {
       return { name, ok: version !== null, version, ...(version === null && HINTS[name] ? { hint: HINTS[name] } : {}) }
     }),
   )
+  if (results.find((r) => r.name === 'python3')?.ok) results.push(...(await checkPackPythonModules(config)))
   let dshVersion: string | null = null
   try {
     const require = createRequire(import.meta.url)

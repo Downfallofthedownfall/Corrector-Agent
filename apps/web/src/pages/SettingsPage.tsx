@@ -173,7 +173,7 @@ export function SettingsPage() {
         <ul className="plain">
           {(health.data?.tools ?? []).map((tool) => (
             <li key={tool.name}>
-              {tool.ok ? '✓' : '✗'} <code>{tool.name}</code> <span className="muted small">{tool.version ?? ''}</span>
+              {tool.ok ? '✓' : tool.optional ? '⚠' : '✗'} <code>{tool.name}</code> <span className="muted small">{tool.version ?? ''}</span>
               {tool.hint ? <div className="small warn-text">{tool.hint}</div> : null}
             </li>
           ))}

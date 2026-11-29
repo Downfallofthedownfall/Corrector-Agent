@@ -26,7 +26,7 @@ const USAGE = `Usage:
   corrector run --repo <owner/repo|path> --submission <path> --assignment <path> [options]
 
 Run options:
-  --ref <ref>                 branch, tag or commit (default: remote default branch)
+  --ref <ref>                 branch, tag or commit (default: remote default branch; HEAD for a local path)
   --prior-issue <n>           prior review from issue #n
   --prior-file <file>         prior review from a local text file
   --domain-pack <id>          physics | math | programming | writing | custom
@@ -41,7 +41,7 @@ Run options:
 function parseRepo(value: string, ref?: string): RepoRef {
   const gh = /^([A-Za-z0-9_.][A-Za-z0-9_.-]*)\/([A-Za-z0-9_.][A-Za-z0-9_.-]*)$/.exec(value)
   if (gh && !value.startsWith('.')) return { kind: 'github', owner: gh[1]!, repo: gh[2]!, ...(ref ? { ref } : {}) }
-  return { kind: 'local', path: value }
+  return { kind: 'local', path: value, ...(ref ? { ref } : {}) }
 }
 
 function printEvent(e: ServerEventBody): void {
@@ -120,9 +120,12 @@ async function main(argv: string[]): Promise<number> {
 
   if (command === 'doctor') {
     const health = await checkHealth(config)
-    for (const h of health) process.stdout.write(`${h.ok ? '✓' : '✗'} ${h.name.padEnd(10)} ${h.version ?? ''}${h.hint ? `  — ${h.hint}` : ''}\n`)
+    for (const h of health) {
+      const mark = h.ok ? '✓' : h.optional ? '⚠' : '✗'
+      process.stdout.write(`${mark} ${h.name.padEnd(10)} ${h.version ?? ''}${h.hint ? `  — ${h.hint}` : ''}\n`)
+    }
     process.stdout.write(`model: ${config.model.provider}/${config.model.id} (vision: ${config.model.vision})\nhome: ${config.home}\n`)
-    return health.every((h) => h.ok) ? 0 : 1
+    return health.every((h) => h.ok || h.optional) ? 0 : 1
   }
 
   if (!values.repo || !values.submission) throw new IntakeError('--repo and --submission are required', 'USAGE')

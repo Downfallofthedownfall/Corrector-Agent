@@ -15,7 +15,7 @@ Corrector-Agent 批改仓库里的作业：读一份提交文件（PDF、Markdow
 
 学科不限。物理、数学、编程、写作等学科差异放在可插拔的 **Domain Pack** 里。
 
-> 当前状态：M0–M3 的代码和验收测试已完成：核心类型与报告渲染、命令执行封装、Domain Pack、`dsh` 插件、反馈适配器、HTTP/WebSocket 后端、React GUI（Playwright 端到端测试通过）。**尚未用真实模型跑过评估**，M1/M4 的指标（🔴 召回率等）还没验证。代码 agent 请先读 [`AGENTS.md`](AGENTS.md)。
+> 当前状态：M0–M3 的代码和验收测试已完成：核心类型与报告渲染、命令执行封装、Domain Pack、`dsh` 插件、反馈适配器、HTTP/WebSocket 后端、React GUI（Playwright 端到端测试通过）。已用 `deepseek-flash` 跑过真实模型评估：3 个合成样例（OCR 模式，结果见 [docs/09](docs/09-roadmap-testing.md)）和 1 份真实物理作业（看图模式，夹具不入库）。尚未测试：真实数据上的初审评估、向 GitHub 真实发布（需要沙箱仓库）。代码 agent 请先读 [`AGENTS.md`](AGENTS.md)。
 
 ## 使用
 
@@ -27,12 +27,12 @@ Corrector-Agent 批改仓库里的作业：读一份提交文件（PDF、Markdow
 ```sh
 pnpm install
 pnpm build
-pnpm corrector doctor          # 检查外部工具、模型与 OCR 配置
+pnpm corrector doctor          # 检查外部工具、模型、OCR 配置和学科包所需的 Python 包（⚠ 只影响对应学科包）
 pnpm corrector serve           # GUI：http://127.0.0.1:4317/
 pnpm corrector run --repo <owner/repo|path> --submission <path> --assignment <path> --report-lang de --summary-lang zh
 ```
 
-模型 API key 只通过环境变量（`DEEPSEEK_API_KEY`）或 `dsh` 的凭据服务提供，不写进仓库或配置文件。本地配置在 `~/.corrector/config.yaml`（可用 `CORRECTOR_HOME` 改位置），例如：
+模型 API key 可以在 GUI 的设置页填写（只保存在 Corrector home 的 `secrets.json`，权限 600，API 不会返回它；优先于环境变量），也可以用环境变量 `DEEPSEEK_API_KEY` 或 `dsh` 的凭据服务提供，都不写进仓库或 `config.yaml`。本地配置在 `~/.corrector/config.yaml`（可用 `CORRECTOR_HOME` 改位置），例如：
 
 ```yaml
 model: { provider: deepseek-official, id: deepseek-flash, vision: true }

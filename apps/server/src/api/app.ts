@@ -25,7 +25,7 @@ import { loadConfig, type ServerConfig, ServerConfigSchema } from '../config.ts'
 import { checkHealth } from '../health.ts'
 import { intake, IntakeError, resolveAssignment } from '../intake.ts'
 import type { JobStore } from '../jobs/store.ts'
-import type { RepoCache } from '../repos/cache.ts'
+import { RepoAccessError, type RepoCache } from '../repos/cache.ts'
 import { ApiKeySchema, SecretStore, verifyDeepseekKey } from '../secrets.ts'
 import type { EventHub } from './events.ts'
 import type { PublishService } from './publish.ts'
@@ -93,6 +93,7 @@ function errorResponse(c: Context, error: unknown) {
     return c.json({ error: { code: error.code, message: error.message, records: error.records } }, STATUS[error.code] ?? 400)
   }
   if (error instanceof IntakeError) return c.json({ error: { code: error.code, message: error.message } }, 400)
+  if (error instanceof RepoAccessError) return c.json({ error: { code: error.code, message: error.message } }, error.code === 'INVALID_INPUT' ? 400 : 502)
   if (error instanceof ZodError) {
     return c.json({ error: { code: 'INVALID_INPUT', message: error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') } }, 400)
   }

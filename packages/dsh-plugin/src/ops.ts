@@ -21,6 +21,7 @@ import {
   StructureSchema,
   validateAssessment,
   validateFinding,
+  type Verification,
   type VerifiedResult,
 } from '@corrector/core'
 import {
@@ -31,6 +32,7 @@ import {
   requiredFormalCheckIds,
 } from '@corrector/domain-packs'
 import { z } from 'zod'
+import { claimHoldsStrictly, parseNumber } from './compute.ts'
 import type { Config } from './config.ts'
 import { CorrectorToolError } from './errors.ts'
 import type { JobWorkspace } from './store.ts'
@@ -301,18 +303,83 @@ export async function addAssessment(ws: JobWorkspace, job: Job, input: unknown) 
 
 // ---- verified results & stages ------------------------------------------------------
 
-export async function addVerified(ws: JobWorkspace, input: VerifiedResult) {
+/**
+ * Why a "verified correct" entry is not backed by its verification, or null when it is.
+ * With `requireClaims` (numeric domain packs) every entry needs a clean verification run and at
+ * least one claim that holds under the default tolerance; a looser custom tolerance does not count.
+ */
+export function verifiedSupportProblem(input: VerifiedResult, verifications: readonly Verification[], requireClaims: boolean): string | null {
+  const labels = input.claims ?? []
+  if (!input.verificationId) {
+    if (labels.length > 0) return 'claims need a verificationId'
+    return requireClaims
+      ? 'a verified result needs a verificationId and the labels of the corrector_compute claims that confirm it'
+      : null
+  }
+  const v = verifications.find((x) => x.id === input.verificationId)
+  if (!v) return `unknown verification '${input.verificationId}'`
+  if (v.exitCode !== 0 || v.timedOut) {
+    return `verification ${v.id} did not run cleanly (exit ${v.exitCode}${v.timedOut ? ', timed out' : ''})`
+  }
+  if (requireClaims && labels.length === 0) {
+    const available = (v.claims ?? []).map((c) => c.label)
+    return (
+      `name the claims of ${v.id} that confirm this result (claims: [...]). ` +
+      (available.length
+        ? `Available: ${available.join(', ')}.`
+        : `${v.id} has no claims: rerun corrector_compute with claims whose expected values are the submission's values.`)
+    )
+  }
+  for (const label of labels) {
+    const claim = v.claims?.find((c) => c.label === label)
+    if (!claim) return `verification ${v.id} has no claim '${label}'`
+    if (!claimHoldsStrictly(claim)) {
+      return (
+        `claim '${label}' does not confirm the submission's value (expected ${claim.expected}, computed ${claim.actual || '(missing)'}). ` +
+        'Record a finding (e.g. wrong value or rounding) instead of a verified result.'
+      )
+    }
+  }
+  return null
+}
+
+/** Numbers written in a statement, e.g. '4{,}50\\cdot10^8' or '2.92e8'. */
+function numbersIn(text: string): number[] {
+  const re = /[-+−]?\d+(?:(?:[.,]|\{,\})\d+)?(?:\s*(?:\\cdot|\\times|·|×)\s*10\^\{?[-+−]?\d+\}?|e[-+]?\d+)?/g
+  return [...text.matchAll(re)].map((m) => parseNumber(m[0])).filter((n): n is number => n !== null)
+}
+
+/** Soft check: the statement should show the values the claims confirmed. */
+function verifiedStatementWarnings(input: VerifiedResult, verifications: readonly Verification[]): string[] {
+  const v = verifications.find((x) => x.id === input.verificationId)
+  if (!v) return []
+  const shown = numbersIn(input.statement)
+  const warnings: string[] = []
+  for (const label of input.claims ?? []) {
+    const claim = v.claims?.find((c) => c.label === label)
+    const expected = claim ? parseNumber(claim.expected) : null
+    if (expected === null) continue
+    if (!shown.some((n) => Math.abs(n - expected) <= 1e-9 * Math.max(1, Math.abs(expected)))) {
+      warnings.push(`the statement does not show the confirmed value ${claim!.expected} of '${label}'`)
+    }
+  }
+  return warnings
+}
+
+export async function addVerified(ws: JobWorkspace, input: VerifiedResult, opts: { requireClaims?: boolean } = {}) {
   return ws.withLock(async () => {
     const structure = await ws.readStructure()
     if (!structure) throw new CorrectorToolError('no structure yet: call corrector_set_structure first', 'NO_STRUCTURE')
     if (!flattenTaskIds(structure.assignment.tasks).includes(input.taskId)) {
       throw new CorrectorToolError(`taskId '${input.taskId}' is not in the structure`, 'UNKNOWN_ID')
     }
-    if (input.verificationId && !(await ws.readVerifications()).some((v) => v.id === input.verificationId)) {
-      throw new CorrectorToolError(`unknown verification '${input.verificationId}'`, 'UNKNOWN_ID')
+    const verifications = await ws.readVerifications()
+    const problem = verifiedSupportProblem(input, verifications, opts.requireClaims ?? false)
+    if (problem) {
+      throw new CorrectorToolError(problem, problem.startsWith('unknown verification') ? 'UNKNOWN_ID' : 'VALIDATION_FAILED')
     }
     await ws.appendVerified(input)
-    return { ok: true as const }
+    return { ok: true as const, warnings: verifiedStatementWarnings(input, verifications) }
   })
 }
 

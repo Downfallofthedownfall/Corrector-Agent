@@ -14,6 +14,23 @@ export interface RepoCacheOptions {
   git: string[]
   gh: string[]
   logger?: RunLogger
+  /** URL for the plain-git fallback clone (default https://github.com/<owner>/<repo>.git). */
+  cloneUrl?: (owner: string, repo: string) => string
+}
+
+/** A repository could not be cloned, resolved or pinned. */
+export class RepoAccessError extends Error {
+  readonly code: string
+  constructor(message: string, code = 'REPO_ACCESS') {
+    super(message)
+    this.name = 'RepoAccessError'
+    this.code = code
+  }
+}
+
+function firstLine(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error)
+  return (text.split(/\r?\n/).find((l) => l.trim()) ?? text).trim().slice(0, 200)
 }
 
 export interface ResolvedRepo {
@@ -52,11 +69,38 @@ export class RepoCache {
     const dir = this.cloneDir(owner, repo)
     if (!existsSync(join(dir, '.git')) && !existsSync(join(dir, 'HEAD'))) {
       await mkdir(join(this.opts.reposRoot, owner), { recursive: true })
-      // gh handles authentication from its own login state.
-      await this.gh(['repo', 'clone', `${owner}/${repo}`, dir, '--', '--filter=blob:none', '--no-checkout'])
+      await this.cloneInto(owner, repo, dir)
     }
     await this.git(['-C', dir, 'fetch', '--prune', 'origin'])
     return dir
+  }
+
+  /**
+   * gh first (its login covers private repositories), then plain git, which works with a git
+   * credential helper, for public repositories and behind credential-injecting proxies.
+   */
+  private async cloneInto(owner: string, repo: string, dir: string): Promise<void> {
+    const attempts: string[] = []
+    try {
+      await this.gh(['repo', 'clone', `${owner}/${repo}`, dir, '--', '--filter=blob:none', '--no-checkout'])
+      return
+    } catch (error) {
+      attempts.push(`gh: ${firstLine(error)}`)
+      // The directory is ours (inside reposRoot) and holds no usable clone.
+      await rm(dir, { recursive: true, force: true })
+    }
+    const url = this.opts.cloneUrl?.(owner, repo) ?? `https://github.com/${owner}/${repo}.git`
+    try {
+      await this.git(['clone', '--filter=blob:none', '--no-checkout', '--', url, dir])
+      return
+    } catch (error) {
+      attempts.push(`git: ${firstLine(error)}`)
+      await rm(dir, { recursive: true, force: true })
+    }
+    throw new RepoAccessError(
+      `cannot clone ${owner}/${repo} (${attempts.join('; ')}). ` +
+        'Run `gh auth login` (and `gh auth setup-git`), or check that this account can read the repository.',
+    )
   }
 
   async defaultBranch(gitDir: string): Promise<string> {
@@ -111,10 +155,11 @@ export class RepoCache {
     }
     const gitDir = resolve(ref.path)
     if (!existsSync(join(gitDir, '.git'))) {
+      if (ref.ref) throw new RepoAccessError(`ref '${ref.ref}' given, but ${gitDir} is not a git repository`, 'INVALID_INPUT')
       // Not a git repository: grade the directory as it is.
       return { gitDir, commitSha: 'local', worktreePath: gitDir }
     }
-    const commitSha = await this.resolveRef(gitDir, undefined, false)
+    const commitSha = await this.resolveRef(gitDir, ref.ref, false)
     const worktreePath = join(this.opts.reposRoot, '_local-worktrees', jobId)
     await this.addWorktree(gitDir, commitSha, worktreePath)
     return { gitDir, commitSha, worktreePath }
@@ -127,8 +172,11 @@ export class RepoCache {
       return { gitDir, commitSha: await this.resolveRef(gitDir, ref.ref, true) }
     }
     const gitDir = resolve(ref.path)
-    if (!existsSync(join(gitDir, '.git'))) return { gitDir, commitSha: 'local' }
-    return { gitDir, commitSha: await this.resolveRef(gitDir, undefined, false) }
+    if (!existsSync(join(gitDir, '.git'))) {
+      if (ref.ref) throw new RepoAccessError(`ref '${ref.ref}' given, but ${gitDir} is not a git repository`, 'INVALID_INPUT')
+      return { gitDir, commitSha: 'local' }
+    }
+    return { gitDir, commitSha: await this.resolveRef(gitDir, ref.ref, false) }
   }
 
   /** One directory level of the repository at a commit. */

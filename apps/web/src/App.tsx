@@ -16,7 +16,7 @@ import { useUi } from './state/ui.ts'
 function HealthBanner() {
   const t = useT()
   const health = useQuery({ queryKey: ['health'], queryFn: () => api<HealthResponse>('GET', '/api/health'), staleTime: 60_000 })
-  const missing = health.data?.tools.filter((x) => !x.ok) ?? []
+  const missing = health.data?.tools.filter((x) => !x.ok && !x.optional) ?? []
   if (missing.length === 0) return null
   return (
     <div className="warn-box banner">

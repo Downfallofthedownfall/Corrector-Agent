@@ -119,5 +119,7 @@ export const VerifiedResultSchema = z.object({
   /** e.g. '2a: $4\\,\\mathrm{m}$' */
   statement: z.string().min(1),
   verificationId: z.string().optional(),
+  /** Labels of the claims in `verificationId` that confirm the statement (required for numeric packs). */
+  claims: z.array(z.string().min(1)).optional(),
 })
 export type VerifiedResult = z.infer<typeof VerifiedResultSchema>
