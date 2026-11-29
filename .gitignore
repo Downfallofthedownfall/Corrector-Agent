@@ -1,0 +1,19 @@
+# dependencies / build
+node_modules/
+dist/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+# local config & private data (never commit submissions or personal data)
+fixtures.local.yaml
+.corrector/
+/jobs/
+*.local.*
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
