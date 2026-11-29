@@ -19,7 +19,10 @@ export interface ResolvedFile {
   mediaType: string
 }
 
-const TEXT_EXT = new Set(['.md', '.markdown', '.tex', '.txt', '.py', '.js', '.ts', '.java', '.c', '.cpp', '.h', '.rs', '.go', '.json', '.yaml', '.yml', '.csv', '.ipynb'])
+const TEXT_EXT = new Set([
+  '.md', '.markdown', '.tex', '.txt', '.rst', '.html', '.htm', '.xml', '.py', '.js', '.mjs', '.ts', '.java', '.c', '.cpp', '.h', '.hpp',
+  '.rs', '.go', '.r', '.jl', '.m', '.sh', '.json', '.yaml', '.yml', '.toml', '.ini', '.cfg', '.csv', '.ipynb',
+])
 const IMAGE_EXT: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
 
 function classify(path: string): Pick<ResolvedFile, 'kind' | 'mediaType'> {

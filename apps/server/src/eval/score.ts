@@ -30,7 +30,10 @@ export const ExpectedSchema = z.object({
     .array(
       z.object({
         quote: z.string(),
-        verdict: z.enum(['agree', 'disagree', 'partially']),
+        /** One verdict, or several that are all acceptable. */
+        verdict: z
+          .union([z.enum(['agree', 'disagree', 'partially']), z.array(z.enum(['agree', 'disagree', 'partially'])).min(1)])
+          .transform((v) => (Array.isArray(v) ? v : [v])),
         asksAgent: z.boolean().optional(),
         answerKeywords: z.array(z.string()).optional(),
       }),
@@ -46,7 +49,7 @@ export interface Score {
   errorRecall: { found: number; total: number }
   formal: { id: string; matched: string | null }[]
   violations: { id: string; findings: string[] }[]
-  prior: { quote: string; expected: string; actual: string | null; answered: boolean | null }[]
+  prior: { quote: string; expected: string; actual: string | null; correct: boolean; mustDisagree: boolean; answered: boolean | null }[]
   priorAccuracy: { correct: number; total: number }
   disagreeAllHit: boolean
   verificationCoverage: { covered: number; total: number }
@@ -59,26 +62,55 @@ const text = (f: Finding) =>
 
 const hasKeyword = (haystack: string, keywords: string[]) => keywords.some((k) => haystack.includes(k.toLowerCase()))
 
+/** Same task, a sub-part of it ('3c(ii)' for '3c'), or the parent task ('1' for '1b'). */
 const sameTask = (expected: string | null, actual: string | null) =>
-  expected === null || (actual !== null && (actual === expected || actual.startsWith(`${expected}(`)))
+  expected === null ||
+  (actual !== null &&
+    (actual === expected || actual.startsWith(`${expected}(`) || (expected.startsWith(actual) && /^[a-z(]/i.test(expected.slice(actual.length)))))
+
+/**
+ * Maximum bipartite matching (expected item → finding), so that one finding
+ * counts for at most one expected item and greedy order cannot hide a match.
+ */
+export function maxMatching(candidates: readonly (readonly string[])[]): (string | null)[] {
+  const owner = new Map<string, number>()
+  const tryAssign = (i: number, seen: Set<string>): boolean => {
+    for (const c of candidates[i]!) {
+      if (seen.has(c)) continue
+      seen.add(c)
+      const current = owner.get(c)
+      if (current === undefined || tryAssign(current, seen)) {
+        owner.set(c, i)
+        return true
+      }
+    }
+    return false
+  }
+  candidates.forEach((_, i) => tryAssign(i, new Set()))
+  const result: (string | null)[] = candidates.map(() => null)
+  for (const [finding, i] of owner) result[i] = finding
+  return result
+}
 
 export function scoreReport(report: Report, expected: Expected, verifications: Verification[] = []): Score {
   const live = [...report.formal, ...report.findings].filter((f) => f.status !== 'rejected')
-  const used = new Set<string>()
 
-  const mustFind = expected.mustFind.map((e) => {
-    const hit = live.find((f) => !used.has(f.id) && e.severity.includes(f.severity) && sameTask(e.taskId, f.taskId) && hasKeyword(text(f), e.keywords))
-    if (hit) used.add(hit.id)
-    return { id: e.id, severity: e.severity, matched: hit?.id ?? null }
+  const mustFindCandidates = expected.mustFind.map((e) =>
+    live.filter((f) => e.severity.includes(f.severity) && sameTask(e.taskId, f.taskId) && hasKeyword(text(f), e.keywords)).map((f) => f.id),
+  )
+  const formalCandidates = expected.formal.map((e) => {
+    const strict = live.filter((f) => (f.severity === 'formal' || f.category === 'formal') && hasKeyword(text(f), e.keywords))
+    const loose = live.filter((f) => f.severity !== 'error' && hasKeyword(text(f), e.keywords) && !strict.includes(f))
+    // A missing mandatory item may fairly be reported as 🔴 (it costs points).
+    const asError = live.filter((f) => f.severity === 'error' && hasKeyword(text(f), e.keywords))
+    return [...strict, ...loose, ...asError].map((f) => f.id)
   })
+  const assigned = maxMatching([...mustFindCandidates, ...formalCandidates])
+  const used = new Set(assigned.filter((x): x is string => x !== null))
+
+  const mustFind = expected.mustFind.map((e, i) => ({ id: e.id, severity: e.severity, matched: assigned[i] ?? null }))
   const errorItems = mustFind.filter((m) => m.severity.includes('error'))
-
-  const formal = expected.formal.map((e) => {
-    const hit = live.find((f) => !used.has(f.id) && (f.severity === 'formal' || f.category === 'formal') && hasKeyword(text(f), e.keywords))
-      ?? live.find((f) => !used.has(f.id) && hasKeyword(text(f), e.keywords) && f.severity !== 'error')
-    if (hit) used.add(hit.id)
-    return { id: e.id, matched: hit?.id ?? null }
-  })
+  const formal = expected.formal.map((e, i) => ({ id: e.id, matched: assigned[expected.mustFind.length + i] ?? null }))
 
   const violations = expected.mustNotFind
     .map((e) => ({ id: e.id, findings: live.filter((f) => f.taskId === e.taskId && e.severity.includes(f.severity)).map((f) => f.id) }))
@@ -88,7 +120,8 @@ export function scoreReport(report: Report, expected: Expected, verifications: V
     const comment = report.priorComments.find((c) => c.quote.toLowerCase().includes(e.quote.toLowerCase()))
     const assessment = comment ? report.assessments.find((a) => a.priorCommentId === comment.id && a.status !== 'rejected') : undefined
     const answered = e.asksAgent ? Boolean(assessment?.answer && hasKeyword(assessment.answer.toLowerCase(), e.answerKeywords ?? [''])) : null
-    return { quote: e.quote, expected: e.verdict, actual: assessment?.verdict ?? null, answered }
+    const actual = assessment?.verdict ?? null
+    return { quote: e.quote, expected: e.verdict.join('|'), actual, correct: actual !== null && e.verdict.includes(actual), mustDisagree: e.verdict.length === 1 && e.verdict[0] === 'disagree', answered }
   })
 
   const covered = new Set<string>()
@@ -106,8 +139,8 @@ export function scoreReport(report: Report, expected: Expected, verifications: V
     formal,
     violations,
     prior,
-    priorAccuracy: { correct: prior.filter((p) => p.actual === p.expected).length, total: prior.length },
-    disagreeAllHit: prior.filter((p) => p.expected === 'disagree').every((p) => p.actual === 'disagree'),
+    priorAccuracy: { correct: prior.filter((p) => p.correct).length, total: prior.length },
+    disagreeAllHit: prior.filter((p) => p.mustDisagree).every((p) => p.actual === 'disagree'),
     verificationCoverage: { covered: expected.numericTasks.filter((t) => covered.has(t)).length, total: expected.numericTasks.length },
     unmatchedErrors: live.filter((f) => f.severity === 'error' && !used.has(f.id)).map((f) => ({ id: f.id, taskId: f.taskId, title: f.title })),
   }

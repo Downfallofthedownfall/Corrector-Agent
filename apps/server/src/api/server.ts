@@ -28,6 +28,8 @@ export interface StartOptions {
   token?: string
   /** gh/git executor override for publishing (tests). */
   publishExec?: Exec
+  /** HTTP client for API key verification (tests). */
+  httpFetch?: typeof fetch
 }
 
 export interface RunningServer {
@@ -49,7 +51,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
 
   const allowedHosts = new Set<string>()
   const allowedOrigins = new Set<string>(opts.devOrigins ?? [])
-  const deps = { config, store, repos, hub, runs, publisher, token, allowedHosts, allowedOrigins, webDist: opts.webDist }
+  const deps = { config, store, repos, hub, runs, publisher, token, allowedHosts, allowedOrigins, webDist: opts.webDist, httpFetch: opts.httpFetch }
   const app = createApp(deps)
 
   const server = await new Promise<Server>((resolvePromise) => {

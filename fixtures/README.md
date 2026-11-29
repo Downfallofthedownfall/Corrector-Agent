@@ -12,7 +12,11 @@ review with one wrong, one partial, two correct comments and one question.
 Rebuild the PDFs from the `*.src.html` sources with `pnpm fixtures:build`
 (Playwright; `PW_CHANNEL=msedge` uses an installed Edge) and score a real run
 with `pnpm eval --fixture synthetic-physics` (needs a model API key).
-`synthetic-programming` and `synthetic-writing` are not written yet.
+`synthetic-programming` is a small Python project (a median that is wrong for
+even lengths, crashes on empty input and sorts its argument in place; one
+failing test). `synthetic-writing` is a ~500-word essay with an unsourced
+statistic, a causal overreach, no counterargument, an off-topic paragraph and
+grammar errors. Both are graded from a local directory by `pnpm eval`.
 
 ## Real fixtures (private, never committed)
 

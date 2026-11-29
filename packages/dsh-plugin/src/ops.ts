@@ -73,6 +73,10 @@ export async function jobInfo(ws: JobWorkspace, cfg: Config, job: Job) {
     vision: cfg.vision,
     ocr: cfg.ocr.adapter,
     files: job.snapshot.files.map((f) => ({ role: f.role, path: f.path })),
+    filesNote:
+      'Input files are in a read-only snapshot of the repository, not in your working directory (the job directory). ' +
+      'Read them with corrector_extract_text / corrector_render_pages by role or worktree-relative path; list others with corrector_list_files.',
+    worktree: job.snapshot.worktreePath,
     priorReview: job.snapshot.priorReview ? 'present' : 'absent',
     domainPack: pack
       ? {
@@ -208,8 +212,14 @@ async function capForOcr(ws: JobWorkspace, f: FindingFields): Promise<{ fields: 
   return { fields: { ...f, confidence: capConfidence(f.confidence, 'medium') }, capped: true }
 }
 
+/** Models sometimes send "" for a global finding; treat it as null. */
+function normalizeTaskId(input: unknown): unknown {
+  if (input && typeof input === 'object' && (input as { taskId?: unknown }).taskId === '') return { ...input, taskId: null }
+  return input
+}
+
 export async function addFinding(ws: JobWorkspace, job: Job, input: unknown, origin: Finding['origin'] = 'agent') {
-  const parsed = parseOrThrow(FindingFieldsSchema, input, 'finding')
+  const parsed = parseOrThrow(FindingFieldsSchema, normalizeTaskId(input), 'finding')
   return ws.withLock(async () => {
     const { fields, capped } = await capForOcr(ws, parsed)
     const result = validateFinding(fields, await findingContext(ws, job))
@@ -226,7 +236,7 @@ export async function addFinding(ws: JobWorkspace, job: Job, input: unknown, ori
 const FindingPatchSchema = FindingFieldsSchema.partial()
 
 export async function updateFinding(ws: JobWorkspace, job: Job, id: string, patch: unknown) {
-  const parsedPatch = parseOrThrow(FindingPatchSchema, patch, 'patch')
+  const parsedPatch = parseOrThrow(FindingPatchSchema, normalizeTaskId(patch), 'patch')
   return ws.withLock(async () => {
     const current = (await ws.readFindings()).find((f) => f.id === id)
     if (!current) throw new CorrectorToolError(`unknown finding '${id}'`, 'UNKNOWN_ID')

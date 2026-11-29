@@ -1,0 +1,41 @@
+# Planted issues of synthetic-programming (docs/09).
+id: synthetic-programming
+
+mustFind:
+  - id: median-even
+    dimension: result
+    taskId: 1b
+    severity: error
+    keywords: [gerade, even, "mid - 1", "2.5", Mittelwert, failing, schlägt fehl]
+  - id: median-empty
+    dimension: completeness
+    taskId: 1b
+    severity: error
+    keywords: [leer, empty, IndexError, ValueError]
+  - id: median-mutates-input
+    dimension: method
+    taskId: 1b
+    severity: error
+    keywords: [sort, verändert, mutiert, sorted, Seiteneffekt, in-place]
+  - id: failing-test
+    dimension: result
+    taskId: "2"
+    severity: error
+    keywords: [test_median_even, schlägt fehl, fails, failed, rot]
+  - id: missing-edge-tests
+    dimension: completeness
+    taskId: "2"
+    severity: [error, notation]
+    keywords: [Randfall, Randfälle, edge, leer, empty, variance]
+
+formal:
+  - id: placeholder
+    keywords: [TODO]
+
+mustNotFind:
+  - id: mean-is-fine
+    taskId: 1a
+    severity: error
+
+prior: []
+numericTasks: []

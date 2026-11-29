@@ -26,6 +26,7 @@ import { checkHealth } from '../health.ts'
 import { intake, IntakeError, resolveAssignment } from '../intake.ts'
 import type { JobStore } from '../jobs/store.ts'
 import type { RepoCache } from '../repos/cache.ts'
+import { ApiKeySchema, SecretStore, verifyDeepseekKey } from '../secrets.ts'
 import type { EventHub } from './events.ts'
 import type { PublishService } from './publish.ts'
 import type { RunManager } from './runs.ts'
@@ -44,6 +45,8 @@ export interface AppDeps {
   allowedOrigins: Set<string>
   /** Built GUI to serve at / (apps/web/dist). */
   webDist?: string | undefined
+  /** HTTP client for key verification (tests inject a fake). */
+  httpFetch?: typeof fetch | undefined
 }
 
 const MIME: Record<string, string> = {
@@ -152,6 +155,30 @@ export function createApp(deps: AppDeps): Hono {
     Object.assign(deps.config, await loadConfig(deps.config.home))
     const { home: _h, ...rest } = deps.config
     return c.json(rest)
+  })
+
+  // ---- API key (write-only: the key itself is never returned) -------------------
+  const secrets = () => new SecretStore(deps.config.secretsFile)
+
+  app.get('/api/secrets', async (c) => c.json({ deepseek: await secrets().status() }))
+
+  app.put('/api/secrets/deepseek', async (c) => {
+    const body = z.object({ apiKey: ApiKeySchema, verify: z.boolean().default(true) }).parse(await c.req.json())
+    let verification: Awaited<ReturnType<typeof verifyDeepseekKey>> | null = null
+    if (body.verify) {
+      verification = await verifyDeepseekKey(body.apiKey, deps.config.ocr.deepseek.baseUrl, deps.httpFetch)
+      // A key DeepSeek rejects is not stored; network problems do not block saving.
+      if (!verification.ok && verification.status === 401) {
+        return c.json({ error: { code: 'KEY_REJECTED', message: verification.message ?? 'the key was rejected' }, verification }, 400)
+      }
+    }
+    await secrets().setDeepseekKey(body.apiKey)
+    return c.json({ deepseek: await secrets().status(), verification })
+  })
+
+  app.delete('/api/secrets/deepseek', async (c) => {
+    await secrets().clearDeepseekKey()
+    return c.json({ deepseek: await secrets().status() })
   })
 
   app.get('/api/domain-packs', async (c) => {

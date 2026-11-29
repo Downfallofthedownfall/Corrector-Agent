@@ -1,0 +1,53 @@
+# Planted issues of synthetic-writing (docs/09): argument gaps and grammar errors.
+id: synthetic-writing
+
+mustFind:
+  - id: unsourced-statistic
+    dimension: reasoning
+    taskId: 1b
+    severity: error
+    keywords: ["80 percent", "80 %", source, citation, unsourced, "studies show"]
+  - id: correlation-causation
+    dimension: reasoning
+    taskId: 1b
+    severity: error
+    keywords: [causation, causes, anecdot, "one city", correlation, generali]
+  - id: no-counterargument
+    dimension: completeness
+    taskId: 1c
+    severity: error
+    keywords: [counterargument, counter-argument, opposing, objection, "shop owners"]
+  - id: off-topic-paragraph
+    dimension: reasoning
+    taskId: 1b
+    severity: [error, notation]
+    keywords: [nineteenth, off-topic, irrelevant, uncle, anecdot, "public transport"]
+  # The conclusion dismisses opponents ("simply change their habits") instead of following from the arguments.
+  - id: conclusion-overreach
+    dimension: reasoning
+    taskId: null
+    severity: [error, notation]
+    keywords: [conclusion, "simply change", "simply", overreach, "do not follow", new claim, dismiss]
+  - id: grammar
+    dimension: language
+    taskId: null
+    severity: [typo, notation, error]
+    keywords: ["involves", "there is no cars", "there are no cars", "its obvious", "it's obvious", "there own", "their own", "then buses", "than buses"]
+  # The essay has about 290 words; the task asks for about 500.
+  - id: too-short
+    dimension: completeness
+    taskId: "1"
+    severity: [error, notation, formal]
+    keywords: [words, "500", short, length]
+
+formal:
+  - id: no-citations
+    keywords: [citation, sources, reference]
+
+mustNotFind:
+  - id: thesis-is-clear
+    taskId: 1a
+    severity: error
+
+prior: []
+numericTasks: []

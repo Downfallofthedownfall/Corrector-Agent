@@ -114,3 +114,44 @@ describe('scoreReport on synthetic-physics', () => {
     expect(table).toContain('✗ truncated-is-not-wrong')
   })
 })
+
+describe('synthetic fixtures', () => {
+  it('every fixture definition, expected list and input file is valid', async () => {
+    const { existsSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { syntheticFixtures } = await import('../src/eval/fixtures.ts')
+    const fixtures = syntheticFixtures()
+    expect(fixtures.map((x) => x.id).sort()).toEqual(['synthetic-physics', 'synthetic-programming', 'synthetic-writing'])
+    for (const fx of fixtures) {
+      const expectedList = ExpectedSchema.parse(fx.expected(fx.dir!))
+      expect(expectedList.id).toBe(fx.id)
+      expect(expectedList.mustFind.length).toBeGreaterThan(3)
+      const sub = fx.input.submission
+      expect(existsSync(join(fx.dir!, 'path' in sub ? sub.path : sub.dir))).toBe(true)
+      expect(existsSync(join(fx.dir!, fx.input.assignment!.path))).toBe(true)
+    }
+  })
+
+  it('the programming submission really contains the planted bugs', async () => {
+    const { execFileSync } = await import('node:child_process')
+    const { fileURLToPath } = await import('node:url')
+    const dir = fileURLToPath(new URL('../../../fixtures/synthetic/synthetic-programming/submission/', import.meta.url))
+    const script = 'import stats\nprint(stats.median([4, 1, 3, 2]))\ntry:\n    stats.median([])\nexcept IndexError:\n    print("IndexError")\nv = [3, 1, 2]\nstats.median(v)\nprint(v)'
+    let out: string
+    try {
+      out = execFileSync('python3', ['-c', script], { cwd: dir, encoding: 'utf8' })
+    } catch {
+      return // Python not available: nothing to check here.
+    }
+    expect(out.split(/\r?\n/).slice(0, 3)).toEqual(['3', 'IndexError', '[1, 2, 3]'])
+  })
+})
+
+describe('maxMatching', () => {
+  it('finds the assignment a greedy pass would miss', async () => {
+    const { maxMatching } = await import('../src/eval/score.ts')
+    // Greedy would give item 0 the shared finding "a" and leave item 1 empty.
+    expect(maxMatching([['a', 'b'], ['a']])).toEqual(['b', 'a'])
+    expect(maxMatching([['a'], ['a'], []])).toEqual(['a', null, null])
+  })
+})

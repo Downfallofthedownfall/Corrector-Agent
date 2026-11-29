@@ -295,6 +295,23 @@ textarea {
   color: var(--warn);
 }
 
+.ok-text {
+  color: var(--ok);
+}
+
+.nav-settings {
+  margin-left: auto;
+  text-decoration: none;
+  color: var(--muted);
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+}
+
+.nav-settings.active {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
 .bad-text {
   color: var(--bad);
 }
@@ -828,5 +845,5 @@ blockquote {
 }
 
 .lang {
-  margin-left: auto;
+  margin-left: 0;
 }

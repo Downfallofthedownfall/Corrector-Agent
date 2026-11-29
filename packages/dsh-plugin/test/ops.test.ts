@@ -299,3 +299,13 @@ describe('prior review and finalize', () => {
     expect(readFileSync(join(ws.dir, 'summary.zh.md'), 'utf8')).toContain('### 摘要')
   })
 })
+
+describe('model input normalization', () => {
+  it('treats an empty taskId as a global finding', async () => {
+    const t = makeTestJob()
+    const ws = JobWorkspace.open(t.jobsRoot, t.job.id)
+    await setStructure(ws, STRUCTURE)
+    const r = await addFinding(ws, t.job, { ...finding({ severity: 'formal', category: 'formal', title: 'Formelsammlung fehlt' }), taskId: '' })
+    expect((await ws.readFindings()).find((f) => f.id === r.id)?.taskId).toBeNull()
+  })
+})

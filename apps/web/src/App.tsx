@@ -9,6 +9,7 @@ import { NewJobPage } from './pages/NewJobPage.tsx'
 import { PublishPage } from './pages/PublishPage.tsx'
 import { ReportPage } from './pages/ReportPage.tsx'
 import { RunPage } from './pages/RunPage.tsx'
+import { SettingsPage } from './pages/SettingsPage.tsx'
 import { href, useRoute } from './router.ts'
 import { useUi } from './state/ui.ts'
 
@@ -88,6 +89,9 @@ export function App() {
             </>
           ) : null}
         </nav>
+        <a href={href({ name: 'settings' })} className={`nav-settings ${route.name === 'settings' ? 'active' : ''}`} data-testid="nav-settings">
+          {t('nav.settings')}
+        </a>
         <select className="lang" value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label="Language">
           <option value="de">Deutsch</option>
           <option value="zh">中文</option>
@@ -99,6 +103,7 @@ export function App() {
       <main>
         {route.name === 'jobs' ? <JobsPage /> : null}
         {route.name === 'new' ? <NewJobPage /> : null}
+        {route.name === 'settings' ? <SettingsPage /> : null}
         {route.name === 'run' ? <RunPage key={route.id} id={route.id} /> : null}
         {route.name === 'report' ? <ReportPage key={route.id} id={route.id} /> : null}
         {route.name === 'publish' ? <PublishPage key={route.id} id={route.id} /> : null}

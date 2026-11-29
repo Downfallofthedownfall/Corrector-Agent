@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import { run, toolVersion } from '@corrector/runner'
 import { modelAdvice, type ServerConfig } from './config.ts'
+import { SecretStore } from './secrets.ts'
 
 export interface ToolHealth {
   name: string
@@ -60,8 +61,17 @@ export async function checkHealth(config: ServerConfig): Promise<ToolHealth[]> {
     version: `${config.model.provider}/${config.model.id} (vision: ${config.model.vision})`,
     ...(advice.length ? { hint: advice.join('; ') } : {}),
   })
+  const key = await new SecretStore(config.secretsFile).status()
+  if (config.model.provider === 'deepseek-official' || config.ocr.adapter === 'deepseek') {
+    results.push({
+      name: 'deepseek-api-key',
+      ok: key.set,
+      version: key.set ? `…${key.last4} (${key.source === 'gui' ? 'entered in the GUI' : '$DEEPSEEK_API_KEY'})` : null,
+      ...(key.set ? {} : { hint: 'enter it under Settings, or set $DEEPSEEK_API_KEY' }),
+    })
+  }
   if (config.ocr.adapter === 'deepseek') {
-    const keySet = Boolean(process.env[config.ocr.deepseek.apiKeyEnv])
+    const keySet = Boolean(process.env[config.ocr.deepseek.apiKeyEnv]) || key.source === 'gui'
     results.push({
       name: 'deepseek-ocr',
       ok: keySet,

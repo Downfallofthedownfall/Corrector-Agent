@@ -19,13 +19,16 @@ const katexDist = join(dirname(createRequire(import.meta.url).resolve('katex/pac
 
 const PAGE_CSS = `
   @page { size: A4; margin: 18mm 16mm; }
-  body { font: 11pt/1.45 'Segoe UI', Arial, sans-serif; color: #111; }
+  /* Lay out at the A4 content width (210 mm − 2 × 16 mm) so screenshots match the printed page. */
+  body { font: 11pt/1.45 'Segoe UI', Arial, sans-serif; color: #111; margin: 0; width: 178mm; }
   h1 { font-size: 16pt; } h2 { font-size: 13pt; margin-top: 1.2em; }
   .meta { color: #444; }
   .mm { margin: 0.4em 0; }
   /* A display line that is wider than the page and cut off at the right edge. */
   .cut { width: 100%; overflow: hidden; white-space: nowrap; }
   .cut .mm { width: max-content; }
+  .cut .katex-display { text-align: left; }
+  .cut .katex { font-size: 1.6em; }
   img.formula { vertical-align: middle; }
 `
 
@@ -48,6 +51,15 @@ try {
       const page = await context.newPage()
       await page.goto(pathToFileURL(join(work, 'page.html')).href)
       await page.evaluate(() => document.fonts.ready)
+      // A "cut" line must really run past the page edge, or the fixture tests nothing.
+      const cuts = await page.evaluate(() =>
+        [...document.querySelectorAll('.cut')].map((el) => ({ container: el.clientWidth, content: el.scrollWidth })),
+      )
+      for (const c of cuts) {
+        if (c.content < c.container + 40) {
+          throw new Error(`a .cut line is not truncated (content ${Math.round(c.content)}px, page ${c.container}px) in ${src}`)
+        }
+      }
       // Replace every formula (and every cut-off line, as a whole) with a screenshot.
       const targets = page.locator('.cut, .mm:not(.cut .mm), .m:not(.cut .m)')
       const count = await targets.count()

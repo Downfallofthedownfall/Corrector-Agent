@@ -7,9 +7,8 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { type JobInputDraft, LangSchema, type Report, ReportSchema, VerificationSchema } from '@corrector/core'
+import { type Report, ReportSchema, VerificationSchema } from '@corrector/core'
 import { CourseProfileSchema } from '@corrector/domain-packs'
 import { parse as parseYaml, stringify } from 'yaml'
 import { z } from 'zod'
@@ -18,99 +17,20 @@ import { runJob } from '../harness/driver.ts'
 import { intake } from '../intake.ts'
 import { JobStore } from '../jobs/store.ts'
 import { RepoCache } from '../repos/cache.ts'
+import { localFixtures, syntheticFixtures } from './fixtures.ts'
 import { ExpectedSchema, meetsTargets, type Score, scoreReport, scoreTable } from './score.ts'
-
-const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url))
-
-const SyntheticSchema = z.object({
-  id: z.string(),
-  submission: z.string(),
-  assignment: z.string(),
-  priorReviewFile: z.string().optional(),
-  domainPack: z.string().optional(),
-  course: z.string().optional(),
-  reportLang: LangSchema,
-  summaryLang: LangSchema,
-})
-
-const LocalSchema = z.object({
-  fixtures: z.array(
-    z.object({
-      id: z.string(),
-      repo: z.string(),
-      ref: z.string().optional(),
-      submission: z.string(),
-      assignment: z.string(),
-      priorReview: z.object({ issue: z.number() }).optional(),
-      domainPack: z.string().optional(),
-      reportLang: LangSchema.default('de'),
-      summaryLang: LangSchema.default('zh'),
-      expected: z.object({ mustFind: z.string() }),
-    }),
-  ),
-})
-
-interface Fixture {
-  id: string
-  input: JobInputDraft
-  courseFile?: string
-  /** Reads expected.yaml (after intake, so private ones can come from the worktree). */
-  expected: (worktree: string) => unknown
-}
-
-function syntheticFixtures(): Fixture[] {
-  const root = join(repoRoot, 'fixtures', 'synthetic')
-  if (!existsSync(root)) return []
-  return readdirSync(root, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && existsSync(join(root, d.name, 'fixture.yaml')))
-    .map((d) => {
-      const dir = join(root, d.name)
-      const f = SyntheticSchema.parse(parseYaml(readFileSync(join(dir, 'fixture.yaml'), 'utf8')))
-      return {
-        id: f.id,
-        ...(f.course ? { courseFile: join(dir, f.course) } : {}),
-        input: {
-          repo: { kind: 'local', path: dir },
-          submission: { path: f.submission },
-          assignment: { path: f.assignment },
-          ...(f.priorReviewFile ? { priorReview: { kind: 'text', body: readFileSync(join(dir, f.priorReviewFile), 'utf8') } } : {}),
-          ...(f.domainPack ? { domainPack: f.domainPack } : {}),
-          reportLang: f.reportLang,
-          summaryLang: f.summaryLang,
-          feedback: { mode: 'gui' },
-          options: { minConfidenceToPublish: 'low' },
-        },
-        expected: () => parseYaml(readFileSync(join(dir, 'expected.yaml'), 'utf8')),
-      }
-    })
-}
-
-function localFixtures(): Fixture[] {
-  const file = join(repoRoot, 'fixtures.local.yaml')
-  if (!existsSync(file)) return []
-  return LocalSchema.parse(parseYaml(readFileSync(file, 'utf8'))).fixtures.map((f) => {
-    const [owner, repo] = f.repo.split('/') as [string, string]
-    return {
-      id: f.id,
-      input: {
-        repo: { kind: 'github', owner, repo, ...(f.ref ? { ref: f.ref } : {}) },
-        submission: { path: f.submission },
-        assignment: { path: f.assignment },
-        ...(f.priorReview ? { priorReview: { kind: 'issue', number: f.priorReview.issue } } : {}),
-        ...(f.domainPack ? { domainPack: f.domainPack } : {}),
-        reportLang: f.reportLang,
-        summaryLang: f.summaryLang,
-        feedback: { mode: 'gui' },
-        options: { minConfidenceToPublish: 'low' },
-      },
-      expected: (worktree) => parseYaml(readFileSync(join(worktree, f.expected.mustFind), 'utf8')),
-    }
-  })
-}
 
 async function main(): Promise<number> {
   const { values } = parseArgs({
-    options: { fixture: { type: 'string', multiple: true }, model: { type: 'string' }, provider: { type: 'string' }, out: { type: 'string' } },
+    options: {
+      fixture: { type: 'string', multiple: true },
+      model: { type: 'string' },
+      provider: { type: 'string' },
+      out: { type: 'string' },
+      // Overrides for this eval only (the user's config.yaml is not changed).
+      'no-vision': { type: 'boolean' },
+      ocr: { type: 'string' },
+    },
   })
   const fixtures = [...syntheticFixtures(), ...localFixtures()].filter((f) => !values.fixture || values.fixture.includes(f.id))
   if (fixtures.length === 0) {
@@ -124,8 +44,13 @@ async function main(): Promise<number> {
   const config = await loadConfig(home)
   config.dshHome = user.dshHome
   config.domainPacksDir = user.domainPacksDir
+  // The API key entered in the GUI.
+  config.secretsFile = user.secretsFile
   if (values.model) config.model.id = values.model
   if (values.provider) config.model.provider = values.provider
+  if (values['no-vision']) config.model.vision = false
+  if (values.ocr) config.ocr.adapter = z.enum(['none', 'command', 'deepseek']).parse(values.ocr)
+  process.stderr.write(`model ${config.model.provider}/${config.model.id}, vision ${config.model.vision}, ocr ${config.ocr.adapter}\n`)
   mkdirSync(config.coursesDir, { recursive: true })
 
   const store = new JobStore(config.jobsRoot)
@@ -143,7 +68,9 @@ async function main(): Promise<number> {
     const job = await intake({ config, store, repos }, input)
     const result = await runJob({ config, store }, job.id, {
       onEvent: (e) => {
-        if (e.type === 'tool.call') process.stderr.write(`→ ${e.name}\n`)
+        if (e.type === 'tool.call') process.stderr.write(`→ ${e.name} ${e.argsPreview.slice(0, 100)}\n`)
+        if (e.type === 'tool.result' && !e.ok) process.stderr.write(`  ✗ ${e.preview.slice(0, 300)}\n`)
+        if (e.type === 'error') process.stderr.write(`[error] ${e.code}: ${e.message}\n`)
       },
       // Unattended: shell commands and network access are refused.
       onApproval: async () => 'rejected',

@@ -91,4 +91,21 @@ fixtures:
 | 形式项 | 抬头、必交项、占位符、截断，全部检出 | 100% |
 | 成本和时长 | 每份 15 页 PDF 的 token 数和耗时 | 记录即可 |
 
-评估脚本 `pnpm eval [--fixture id] [--model …]` 输出一张 Markdown 对比表，可用于比较不同模型和提示词版本。
+评估脚本 `pnpm eval [--fixture id] [--model …]` 输出一张 Markdown 对比表，可用于比较不同模型和提示词版本。`--no-vision --ocr deepseek` 只对这次评估生效，用于没有 Poppler 的机器。
+
+### 实测记录
+
+2026-11-29，`deepseek-official/deepseek-flash`，`--no-vision --ocr deepseek`（页面由 DeepSeek OCR 识别，未用看图模式），`dsh` 0.2.2-rc.5：
+
+| 样例 | 🔴 召回 | 形式项 | 初审判断 | `disagree` 全中 | 数值复核 | 不应报告的项 | 耗时 |
+|---|---|---|---|---|---|---|---|
+| synthetic-physics | 6/6 | 4/4 | 5/5 | ✓ | 8/8 | ✓ | 213 s |
+| synthetic-programming | 5/5 | 1/1 | — | — | — | ✓ | 110 s |
+| synthetic-writing | 7/7 | 1/1 | — | — | — | ✓ | 159 s |
+
+说明：
+- 每个样例只跑了一次；误报率需要人工判定，本次未列出的 🔴 只有一条（写作样例里一个真实存在、但未预埋的逗号拼接句）。
+- 第一次运行暴露了样例本身的问题（"被截断"的公式行实际没有超出页面），已修正，`pnpm fixtures:build` 现在会检查截断确实发生。
+- 写作样例的预期清单在看到结果后做过调整：补上了真实存在的"字数不足"问题，允许发现记在父题号下、允许语法问题记为 🔴。这些调整有过拟合的风险，后续应以新样例或真实夹具复核。
+- DeepSeek OCR 会把公式输出为 LaTeX，但也会顺手纠正拼写错误（如 Beschleunigng → Beschleunigung）；拼写检查不能只依赖 OCR 文本。
+- 尚未测：看图模式（需要 Poppler）、真实私有夹具、`deepseek-v4-pro`。

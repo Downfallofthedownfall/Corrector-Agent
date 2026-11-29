@@ -12,6 +12,7 @@ import type { SdkUserQuestionRequest, SdkUserQuestionResult } from '@deepseek-ai
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ServerConfig } from '../config.ts'
 import type { JobStore } from '../jobs/store.ts'
+import { SecretStore } from '../secrets.ts'
 import { pluginEntry, writePatch } from './patch.ts'
 import { CONTINUE_PROMPT, kickoffPrompt, queuedImagesPrompt } from './prompt.ts'
 
@@ -49,14 +50,24 @@ export interface RunJobResult {
 /** Tokens the agent must never see: GitHub access stays with the publisher. */
 const STRIPPED_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']
 
-export function childEnv(entry: string, parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...parent }
+export function childEnv(entry: string, parent: NodeJS.ProcessEnv = process.env, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...parent, ...extra }
   for (const key of Object.keys(env)) if (STRIPPED_ENV.includes(key.toUpperCase())) delete env[key]
   if (entry.endsWith('.ts')) {
     // Development: load workspace packages from source inside the dsh process.
     env.NODE_OPTIONS = [parent.NODE_OPTIONS, '--conditions=@corrector/source'].filter(Boolean).join(' ')
   }
   return env
+}
+
+/**
+ * The API key entered in the GUI, exported to the dsh process under the names
+ * the DeepSeek provider and the OCR adapter read (default DEEPSEEK_API_KEY).
+ */
+export async function keyEnv(config: ServerConfig): Promise<Record<string, string>> {
+  const effective = await new SecretStore(config.secretsFile).effectiveDeepseekKey()
+  if (!effective || effective.source !== 'gui') return {}
+  return { DEEPSEEK_API_KEY: effective.key, [config.ocr.deepseek.apiKeyEnv]: effective.key }
 }
 
 function preview(value: unknown, max = 200): string {
@@ -150,7 +161,7 @@ export async function runJob(
     ...(config.model.reasoningEffort ? { reasoningEffort: ReasoningEffortId(config.model.reasoningEffort) } : {}),
     ...(config.model.maxTokens ? { maxTokens: config.model.maxTokens } : {}),
     approvalRequests: true,
-    env: childEnv(entry),
+    env: childEnv(entry, process.env, await keyEnv(config)),
     initializeTimeoutMs: 60_000,
     onUserQuestion: async (request, { signal }) => (hooks.onQuestion ? hooks.onQuestion(request, signal) : { cancelled: true }),
   })

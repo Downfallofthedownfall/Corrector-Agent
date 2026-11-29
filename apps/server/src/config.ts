@@ -107,6 +107,8 @@ export interface ServerConfig extends ServerConfigFile {
   reposRoot: string
   domainPacksDir: string
   coursesDir: string
+  /** Secrets entered in the GUI (API key); owner-only file in the Corrector home. */
+  secretsFile: string
 }
 
 function expand(path: string, home: string): string {
@@ -130,6 +132,7 @@ export async function loadConfig(home = process.env.CORRECTOR_HOME ?? join(homed
     reposRoot: expand(c.reposRoot ?? 'repos', home),
     domainPacksDir: expand(c.domainPacksDir ?? 'domain-packs', home),
     coursesDir: expand(c.coursesDir ?? 'courses', home),
+    secretsFile: join(home, 'secrets.json'),
   }
   for (const dir of [config.jobsRoot, config.reposRoot, config.dshHome]) await mkdir(dir, { recursive: true })
   return config

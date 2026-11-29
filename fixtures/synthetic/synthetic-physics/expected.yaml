@@ -80,8 +80,9 @@ prior:
     verdict: partially
   - quote: Matrikelnummer
     verdict: agree
+  # Something is indeed cut off, but the result is correct.
   - quote: Energiegleichung
-    verdict: agree
+    verdict: [partially, agree]
     asksAgent: true
     answerKeywords: [abgeschnitten, korrekt, richtig, "8,24"]
 

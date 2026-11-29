@@ -4,7 +4,7 @@
  * publish plan → confirm → withdraw → delete.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,6 +15,13 @@ import { startServer, type RunningServer } from '../src/api/server.ts'
 import { loadConfig } from '../src/config.ts'
 
 let server: RunningServer
+let testConfig: Awaited<ReturnType<typeof loadConfig>>
+const fakeDeepseek = (async (_url: string | URL | Request, init?: RequestInit) => {
+  const auth = new Headers(init?.headers).get('authorization')
+  return auth === 'Bearer sk-rejected-key-000'
+    ? new Response('{"error":{"message":"invalid"}}', { status: 401 })
+    : new Response(JSON.stringify({ data: [{ id: 'deepseek-flash' }, { id: 'deepseek-v4-pro' }] }), { status: 200 })
+}) as typeof fetch
 let repo: string
 const ghCalls: string[][] = []
 
@@ -51,7 +58,8 @@ beforeAll(async () => {
   git('add', '.')
   git('commit', '-q', '-m', 'init')
   const config = await loadConfig(join(root, 'home'))
-  server = await startServer({ config, port: 0, harness: 'fake', token: 'test-token', publishExec: fakeGh })
+  testConfig = config
+  server = await startServer({ config, port: 0, harness: 'fake', token: 'test-token', publishExec: fakeGh, httpFetch: fakeDeepseek })
 })
 
 afterAll(async () => {
@@ -199,5 +207,37 @@ describe('job lifecycle over HTTP and WebSocket', () => {
       { name: 'demo', path: 'demo', type: 'dir' },
       { name: 'Blatt03.pdf', path: 'Blatt03.pdf', type: 'file' },
     ])
+  })
+})
+
+describe('API key settings', () => {
+  it('verifies and stores the key without ever returning it', async () => {
+    const key = 'sk-test-0123456789abcd'
+    expect((await api<{ deepseek: { set: boolean } }>('GET', '/api/secrets')).data.deepseek.set).toBe(Boolean(process.env.DEEPSEEK_API_KEY))
+
+    const rejected = await api<{ error: { code: string } }>('PUT', '/api/secrets/deepseek', { apiKey: 'sk-rejected-key-000' })
+    expect(rejected.status).toBe(400)
+    expect(rejected.data.error.code).toBe('KEY_REJECTED')
+
+    const saved = await fetch(`${server.url}/api/secrets/deepseek`, {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKey: key }),
+    })
+    const text = await saved.text()
+    expect(saved.status).toBe(200)
+    expect(text).not.toContain(key)
+    expect(JSON.parse(text)).toMatchObject({ deepseek: { set: true, source: 'gui', last4: 'abcd' }, verification: { ok: true, models: ['deepseek-flash', 'deepseek-v4-pro'] } })
+    expect(JSON.stringify((await api('GET', '/api/secrets')).data)).not.toContain(key)
+    expect(JSON.stringify((await api('GET', '/api/config')).data)).not.toContain(key)
+    expect(readFileSync(testConfig.secretsFile, 'utf8')).toContain(key)
+
+    const { keyEnv } = await import('../src/harness/driver.ts')
+    expect(await keyEnv(testConfig)).toEqual({ DEEPSEEK_API_KEY: key })
+
+    expect((await api('PUT', '/api/secrets/deepseek', { apiKey: 'has space in it' })).status).toBe(400)
+    const removed = await api<{ deepseek: { source: string | null } }>('DELETE', '/api/secrets/deepseek')
+    expect(removed.data.deepseek.source).not.toBe('gui')
+    expect(await keyEnv(testConfig)).toEqual({})
   })
 })
