@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 /**
- * Temporary CLI for milestone M1 (docs/09):
- *   corrector run --repo <owner/repo|path> --submission <path> --assignment <path> --mode gui
- * Prints the report Markdown to stdout and leaves everything in the job directory.
+ * Corrector CLI:
+ *   corrector serve                      — local web GUI + API on 127.0.0.1
+ *   corrector run --repo … --submission … --assignment …   — headless run (M1)
+ * `run` prints the report Markdown to stdout and leaves everything in the job directory.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { startServer } from '../api/server.ts'
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 import { type JobInputDraft, LangSchema, type RepoRef, renderSummaryMarkdown, type ServerEventBody } from '@corrector/core'
@@ -17,6 +20,7 @@ import { RepoCache } from '../repos/cache.ts'
 import { runJob, type ApprovalOutcome } from '../harness/driver.ts'
 
 const USAGE = `Usage:
+  corrector serve [--port 4317] [--dev-origin http://127.0.0.1:5173] [--fake-harness]
   corrector doctor
   corrector resolve-assignment --repo <owner/repo|path> --submission <path> --course <id>
   corrector run --repo <owner/repo|path> --submission <path> --assignment <path> [options]
@@ -77,6 +81,9 @@ async function main(argv: string[]): Promise<number> {
       mode: { type: 'string', default: 'gui' },
       approve: { type: 'string' },
       'min-confidence': { type: 'string' },
+      port: { type: 'string' },
+      'dev-origin': { type: 'string', multiple: true },
+      'fake-harness': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
     allowPositionals: false,
@@ -91,6 +98,25 @@ async function main(argv: string[]): Promise<number> {
   const logger = process.env.CORRECTOR_DEBUG ? (e: unknown) => process.stderr.write(`[run] ${JSON.stringify(e)}\n`) : undefined
   const repos = new RepoCache({ reposRoot: config.reposRoot, git: config.binaries.git, gh: config.binaries.gh, ...(logger ? { logger } : {}) })
   const deps = { config, store, repos }
+
+  if (command === 'serve') {
+    const webDist = fileURLToPath(new URL('../../../web/dist/', import.meta.url))
+    const server = await startServer({
+      config,
+      port: values.port ? Number(values.port) : 4317,
+      webDist,
+      devOrigins: values['dev-origin'] ?? [],
+      harness: values['fake-harness'] || process.env.CORRECTOR_FAKE_HARNESS === '1' ? 'fake' : 'dsh',
+    })
+    process.stderr.write(
+      `Corrector GUI: ${server.url}/\n` +
+        `Dev GUI (Vite): http://127.0.0.1:5173/#token=${server.token}&api=${encodeURIComponent(server.url)}\n` +
+        'Press Ctrl+C to stop.\n',
+    )
+    await new Promise<void>((resolve) => process.once('SIGINT', () => resolve()))
+    await server.close()
+    return 0
+  }
 
   if (command === 'doctor') {
     const health = await checkHealth(config)

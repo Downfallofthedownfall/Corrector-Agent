@@ -71,6 +71,7 @@ export async function jobInfo(ws: JobWorkspace, cfg: Config, job: Job) {
     summaryLang: job.input.summaryLang,
     feedbackMode: job.input.feedback.mode,
     vision: cfg.vision,
+    ocr: cfg.ocr.adapter,
     files: job.snapshot.files.map((f) => ({ role: f.role, path: f.path })),
     priorReview: job.snapshot.priorReview ? 'present' : 'absent',
     domainPack: pack

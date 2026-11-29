@@ -1,0 +1,203 @@
+/**
+ * HTTP + WebSocket API against a real server on 127.0.0.1 with the scripted
+ * harness and a stubbed gh: create → run → approval → report → edit →
+ * publish plan → confirm → withdraw → delete.
+ */
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Report, ServerEvent } from '@corrector/core'
+import type { Exec } from '@corrector/feedback'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { startServer, type RunningServer } from '../src/api/server.ts'
+import { loadConfig } from '../src/config.ts'
+
+let server: RunningServer
+let repo: string
+const ghCalls: string[][] = []
+
+const fakeGh: Exec = async (argv) => {
+  ghCalls.push([...argv])
+  const a = argv.join(' ')
+  if (a.includes('auth status')) return { exitCode: 0, stdout: 'ok', stderr: '', timedOut: false }
+  if (a.includes('issue view')) {
+    return { exitCode: 0, stdout: JSON.stringify({ number: 9, title: 'W45', state: 'OPEN', url: 'https://github.com/o/r/issues/9', comments: [] }), stderr: '', timedOut: false }
+  }
+  if (a.includes('issue comment')) return { exitCode: 0, stdout: 'https://github.com/o/r/issues/9#issuecomment-4242\n', stderr: '', timedOut: false }
+  if (a.includes('-X DELETE')) return { exitCode: 0, stdout: '', stderr: '', timedOut: false }
+  return { exitCode: 1, stdout: '', stderr: `unexpected ${a}`, timedOut: false }
+}
+
+async function api<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; data: T }> {
+  const res = await fetch(`${server.url}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${server.token}`, 'Content-Type': 'application/json', ...headers },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  const text = await res.text()
+  return { status: res.status, data: (text ? JSON.parse(text) : null) as T }
+}
+
+beforeAll(async () => {
+  const root = mkdtempSync(join(tmpdir(), 'corrector-api-'))
+  repo = join(root, 'repo')
+  mkdirSync(join(repo, 'demo'), { recursive: true })
+  writeFileSync(join(repo, 'demo', 'Physik W45.pdf'), '%PDF-1.4 s')
+  writeFileSync(join(repo, 'Blatt03.pdf'), '%PDF-1.4 a')
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: repo })
+  git('init', '-q')
+  git('add', '.')
+  git('commit', '-q', '-m', 'init')
+  const config = await loadConfig(join(root, 'home'))
+  server = await startServer({ config, port: 0, harness: 'fake', token: 'test-token', publishExec: fakeGh })
+})
+
+afterAll(async () => {
+  await server?.close()
+})
+
+describe('security', () => {
+  it('rejects missing tokens, foreign origins and foreign hosts', async () => {
+    expect((await fetch(`${server.url}/api/jobs`)).status).toBe(401)
+    expect((await api('GET', '/api/jobs', undefined, { Origin: 'https://evil.example' })).status).toBe(403)
+    // A DNS-rebinding page would send its own Host header (fetch cannot forge Host, node:http can).
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request(`${server.url}/api/jobs`, { headers: { Authorization: 'Bearer test-token', Host: 'evil.example:80' } }, (res) => {
+        res.resume()
+        resolve(res.statusCode ?? 0)
+      })
+      req.on('error', reject)
+      req.end()
+    })
+    expect(status).toBe(403)
+    expect((await api('GET', '/api/jobs')).status).toBe(200)
+  })
+
+  it('refuses WebSocket connections without the token', async () => {
+    const status = await new Promise<string>((resolve) => {
+      const ws = new WebSocket(`${server.url.replace('http', 'ws')}/api/jobs/01J00000000000000000000000/events`)
+      ws.addEventListener('open', () => resolve('open'))
+      ws.addEventListener('error', () => resolve('error'))
+    })
+    expect(status).toBe('error')
+  })
+})
+
+describe('job lifecycle over HTTP and WebSocket', () => {
+  it('runs a job, bridges the approval, publishes and withdraws', async () => {
+    const created = await api<{ id: string; status: string }>('POST', '/api/jobs', {
+      repo: { kind: 'local', path: repo },
+      submission: { path: 'demo/Physik W45.pdf' },
+      assignment: { path: 'Blatt03.pdf' },
+      reportLang: 'de',
+      summaryLang: 'zh',
+      feedback: { mode: 'gui' },
+    })
+    expect(created.status).toBe(201)
+    const id = created.data.id
+
+    const events: ServerEvent[] = []
+    const ws = new WebSocket(`${server.url.replace('http', 'ws')}/api/jobs/${id}/events?token=test-token`)
+    await new Promise<void>((resolve, reject) => {
+      ws.addEventListener('open', () => resolve())
+      ws.addEventListener('error', () => reject(new Error('ws failed')))
+    })
+    const waitFor = (type: ServerEvent['type'], timeoutMs = 10_000) =>
+      new Promise<ServerEvent>((resolve, reject) => {
+        const found = events.find((e) => e.type === type)
+        if (found) return resolve(found)
+        const timer = setTimeout(() => reject(new Error(`no ${type} event`)), timeoutMs)
+        ws.addEventListener('message', function onMessage() {
+          const hit = events.find((e) => e.type === type)
+          if (hit) {
+            clearTimeout(timer)
+            ws.removeEventListener('message', onMessage)
+            resolve(hit)
+          }
+        })
+      })
+    ws.addEventListener('message', (m) => events.push(JSON.parse(String(m.data)) as ServerEvent))
+
+    expect((await api('POST', `/api/jobs/${id}/run`)).status).toBe(202)
+    const approval = await waitFor('approval.request')
+    if (approval.type !== 'approval.request') throw new Error('unreachable')
+    expect(approval.tool).toBe('bash')
+    expect((await api<{ job: { status: string } }>('GET', `/api/jobs/${id}`)).data.job.status).toBe('awaiting-input')
+    expect((await api('POST', `/api/jobs/${id}/approvals/${approval.requestId}`, { outcome: 'allowed-once' })).status).toBe(200)
+    await waitFor('report.ready')
+    await waitFor('finding.added')
+    expect(events.some((e) => e.type === 'request.resolved')).toBe(true)
+    const seqs = events.map((e) => e.seq)
+    expect(seqs).toEqual(seqs.toSorted((a, b) => a - b))
+    ws.close()
+
+    // Reconnect with ?since replays only newer events.
+    const lastSeq = events.at(-1)!.seq
+    const replay: ServerEvent[] = []
+    const ws2 = new WebSocket(`${server.url.replace('http', 'ws')}/api/jobs/${id}/events?token=test-token&since=${lastSeq - 2}`)
+    ws2.addEventListener('message', (m) => replay.push(JSON.parse(String(m.data)) as ServerEvent))
+    await new Promise((r) => setTimeout(r, 300))
+    ws2.close()
+    expect(replay.map((e) => e.seq)).toEqual([lastSeq - 1, lastSeq])
+
+    const { data } = await api<{ report: Report; edited: boolean }>('GET', `/api/jobs/${id}/report`)
+    expect(data.edited).toBe(false)
+    const edited: Report = { ...data.report, findings: data.report.findings.map((f, i) => (i === 0 ? { ...f, title: 'Bearbeiteter Titel', status: 'edited' as const } : f)) }
+    expect((await api('PATCH', `/api/jobs/${id}/report`, edited)).status).toBe(200)
+    expect((await api<{ report: Report; edited: boolean }>('GET', `/api/jobs/${id}/report`)).data.edited).toBe(true)
+
+    // Local repositories cannot be published to GitHub.
+    expect((await api<{ error: { code: string } }>('POST', `/api/jobs/${id}/publish/plan`, { mode: 'issue', action: 'comment', issue: 9, editExisting: true })).data.error.code).toBe('NOT_GITHUB')
+
+    const plan = await api<{ planHash: string; steps: unknown[]; bodyMarkdown: string }>('POST', `/api/jobs/${id}/publish/plan`, { mode: 'gui' })
+    expect(plan.status).toBe(200)
+    expect(plan.data.bodyMarkdown).toContain('Bearbeiteter Titel')
+    expect((await api('POST', `/api/jobs/${id}/publish`, { planHash: 'wrong' })).status).toBe(409)
+    const published = await api<{ mode: string }[]>('POST', `/api/jobs/${id}/publish`, { planHash: plan.data.planHash })
+    expect(published.status).toBe(200)
+    expect(published.data[0]!.mode).toBe('gui')
+    expect((await api<{ job: { status: string; publish: unknown[] } }>('GET', `/api/jobs/${id}`)).data.job.publish).toHaveLength(1)
+
+    const revertPlan = await api<{ planHash: string; steps: unknown[] }>('POST', `/api/jobs/${id}/publish/0/revert`, {})
+    expect(revertPlan.data.steps).toEqual([])
+    const reverted = await api<{ revertedAt?: string }>('POST', `/api/jobs/${id}/publish/0/revert`, { planHash: revertPlan.data.planHash })
+    expect(reverted.data.revertedAt).toBeTruthy()
+
+    const removed = await api<{ removed: string[] }>('DELETE', `/api/jobs/${id}`)
+    expect(removed.status).toBe(200)
+    expect((await api('GET', `/api/jobs/${id}`)).status).toBe(404)
+    for (const path of removed.data.removed) expect(existsSync(path)).toBe(false)
+  })
+
+  it('cancels a running job', async () => {
+    const { data: job } = await api<{ id: string }>('POST', '/api/jobs', {
+      repo: { kind: 'local', path: repo },
+      submission: { path: 'demo/Physik W45.pdf' },
+      assignment: { path: 'Blatt03.pdf' },
+      reportLang: 'en',
+      summaryLang: 'en',
+      feedback: { mode: 'gui' },
+    })
+    await api('POST', `/api/jobs/${job.id}/run`)
+    await new Promise((r) => setTimeout(r, 50))
+    expect((await api<{ ok: boolean }>('POST', `/api/jobs/${job.id}/cancel`)).data.ok).toBe(true)
+    let status = ''
+    for (let i = 0; i < 50 && status !== 'cancelled'; i++) {
+      await new Promise((r) => setTimeout(r, 100))
+      status = (await api<{ job: { status: string } }>('GET', `/api/jobs/${job.id}`)).data.job.status
+    }
+    expect(status).toBe('cancelled')
+  })
+
+  it('lists domain packs and browses a local repository', async () => {
+    const packs = await api<{ id: string }[]>('GET', '/api/domain-packs')
+    expect(packs.data.map((p) => p.id)).toEqual(['math', 'physics', 'programming', 'writing'])
+    const tree = await api<{ entries: { name: string; type: string }[] }>('POST', '/api/local-tree', { path: repo, dir: '' })
+    expect(tree.data.entries).toEqual([
+      { name: 'demo', path: 'demo', type: 'dir' },
+      { name: 'Blatt03.pdf', path: 'Blatt03.pdf', type: 'file' },
+    ])
+  })
+})

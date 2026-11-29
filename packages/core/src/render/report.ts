@@ -59,7 +59,7 @@ export function reportTitle(report: Report): string {
   )
 }
 
-interface Filtered {
+export interface PublishableItems {
   formal: Finding[]
   errors: Finding[]
   notation: Finding[]
@@ -68,7 +68,8 @@ interface Filtered {
   omitted: RenderedReport['omitted']
 }
 
-function filterReport(report: Report, options: JobOptions): Filtered {
+/** The entries that a publish with these options would contain, grouped as in the report. */
+export function publishableItems(report: Report, options: JobOptions): PublishableItems {
   const omitted = { rejected: 0, lowConfidence: 0, typos: 0 }
   const keep = <T extends { status: string; confidence: Finding['confidence'] }>(item: T): boolean => {
     if (item.status === 'rejected') {
@@ -172,7 +173,7 @@ function footerText(report: Report, options: JobOptions): string | null {
   return report.footer ?? t(report.lang, 'footer')
 }
 
-function buildUnits(report: Report, filtered: Filtered, options: JobOptions): { title: string; units: ReportUnit[] } {
+function buildUnits(report: Report, filtered: PublishableItems, options: JobOptions): { title: string; units: ReportUnit[] } {
   const lang = report.lang
   const title = reportTitle(report)
   const SECTION = '\n\n---\n\n'
@@ -239,7 +240,7 @@ function buildUnits(report: Report, filtered: Filtered, options: JobOptions): { 
 export function renderReport(report: Report, opts: RenderOptions): RenderedReport {
   const options: JobOptions = { ...DEFAULT_JOB_OPTIONS, ...opts.options }
   const maxLength = opts.maxLength ?? DEFAULT_MAX_LENGTH
-  const filtered = filterReport(report, options)
+  const filtered = publishableItems(report, options)
   const { title, units } = buildUnits(report, filtered, options)
 
   let rewrittenMentions: string[] = []
@@ -280,7 +281,7 @@ export function renderReportMarkdown(report: Report, opts: RenderOptions): strin
 export function renderSummaryMarkdown(report: Report, opts: { options?: Partial<JobOptions> } = {}): string {
   const lang = report.summary.lang
   const options: JobOptions = { ...DEFAULT_JOB_OPTIONS, ...opts.options }
-  const filtered = filterReport(report, options)
+  const filtered = publishableItems(report, options)
   const counts = t(lang, 'summary.counts', {
     errors: filtered.errors.length,
     notation: filtered.notation.length,

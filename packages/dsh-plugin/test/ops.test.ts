@@ -109,7 +109,7 @@ describe('extraction', () => {
     const argv = JSON.parse(readFileSync(join(ws.dir, `crops/${r.cropId}.argv.json`), 'utf8')) as string[]
     // 600×800 pt at 144 dpi = scale 2.
     expect(argv.slice(argv.indexOf('-x'), argv.indexOf('-x') + 8)).toEqual(['-x', '600', '-y', '400', '-W', '300', '-H', '200'])
-    expect(existsSync(join(ws.dir, r.image))).toBe(true)
+    expect(existsSync(join(ws.dir, r.image!))).toBe(true)
   })
 
   it('without vision, uses the OCR command and caps finding confidence on those pages', async () => {

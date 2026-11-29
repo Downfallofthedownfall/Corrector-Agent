@@ -17,3 +17,8 @@ fixtures.local.yaml
 .DS_Store
 .idea/
 .vscode/
+
+# test artifacts
+apps/web/e2e/fake-gh.json
+test-results/
+playwright-report/

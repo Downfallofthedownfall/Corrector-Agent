@@ -1,6 +1,7 @@
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import Schema from '@deepseek-ai/schemastery'
+import { DEFAULT_DEEPSEEK_OCR, type DeepSeekOcrConfig } from './deepseek-ocr.ts'
 
 export interface Config {
   /** Root of all job directories (`~` is expanded). */
@@ -24,7 +25,14 @@ export interface Config {
   }
   /** argv prefixes for the Poppler tools. */
   binaries: { pdftotext: string[]; pdftoppm: string[] }
-  ocr: { adapter: 'none' | 'command'; command: string[] }
+  /**
+   * OCR for models without vision: 'command' runs a local OCR program on each
+   * page image; 'deepseek' sends the document to the DeepSeek OCR API
+   * (no Poppler rendering needed); 'none' fails clearly.
+   */
+  ocr: { adapter: 'none' | 'command' | 'deepseek'; command: string[]; deepseek: DeepSeekOcrConfig }
+  /** Pages rendered in parallel. */
+  concurrency: number
 }
 
 export const Config: Schema<Config> = Schema.object({
@@ -55,9 +63,16 @@ export const Config: Schema<Config> = Schema.object({
     pdftoppm: Schema.array(Schema.string()).default(['pdftoppm']),
   }).default({ pdftotext: ['pdftotext'], pdftoppm: ['pdftoppm'] }),
   ocr: Schema.object({
-    adapter: Schema.union(['none', 'command'] as const).default('none'),
+    adapter: Schema.union(['none', 'command', 'deepseek'] as const).default('none'),
     command: Schema.array(Schema.string()).default([]),
-  }).default({ adapter: 'none', command: [] }),
+    deepseek: Schema.object({
+      baseUrl: Schema.string().default(DEFAULT_DEEPSEEK_OCR.baseUrl),
+      purpose: Schema.union(['text_recognition', 'rich_layout_recognition'] as const).default(DEFAULT_DEEPSEEK_OCR.purpose),
+      apiKeyEnv: Schema.string().default(DEFAULT_DEEPSEEK_OCR.apiKeyEnv),
+      timeoutMs: Schema.natural().default(DEFAULT_DEEPSEEK_OCR.timeoutMs),
+    }).default(DEFAULT_DEEPSEEK_OCR),
+  }).default({ adapter: 'none', command: [], deepseek: DEFAULT_DEEPSEEK_OCR }),
+  concurrency: Schema.natural().default(4),
 }) as unknown as Schema<Config>
 
 export function expandHome(path: string): string {
@@ -67,7 +82,7 @@ export function expandHome(path: string): string {
 }
 
 /** Fill defaults for programmatic use (tests, in-process assembly). */
-export function resolveConfig(partial: Partial<Config> & { jobsRoot: string }): Config {
+export function resolveConfig(partial: Omit<Partial<Config>, 'ocr'> & { jobsRoot: string; ocr?: Partial<Config['ocr']> }): Config {
   return {
     vision: true,
     ...partial,
@@ -84,6 +99,7 @@ export function resolveConfig(partial: Partial<Config> & { jobsRoot: string }): 
       ...partial.compute,
     },
     binaries: { pdftotext: ['pdftotext'], pdftoppm: ['pdftoppm'], ...partial.binaries },
-    ocr: { adapter: 'none', command: [], ...partial.ocr },
+    ocr: { adapter: 'none', command: [], ...partial.ocr, deepseek: { ...DEFAULT_DEEPSEEK_OCR, ...partial.ocr?.deepseek } },
+    concurrency: partial.concurrency ?? 4,
   } as Config
 }

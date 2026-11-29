@@ -16,6 +16,8 @@ export type ServerEventBody =
   | { type: 'structure.updated'; structure: Structure }
   | { type: 'approval.request'; requestId: string; tool: string; params: unknown; reason?: string }
   | { type: 'question.request'; requestId: string; questions: unknown[] }
+  /** An approval or question was answered, cancelled or timed out. */
+  | { type: 'request.resolved'; requestId: string }
   | { type: 'report.ready'; reportPath: string }
   | { type: 'publish.progress'; step: number; total: number; description: string }
   | { type: 'publish.done'; records: PublishRecord[] }

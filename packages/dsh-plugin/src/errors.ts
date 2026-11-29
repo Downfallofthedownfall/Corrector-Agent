@@ -12,6 +12,7 @@ export type CorrectorErrorCode =
   | 'EXTRACT_FAILED'
   | 'RENDER_FAILED'
   | 'OCR_UNAVAILABLE'
+  | 'OCR_FAILED'
   | 'TOO_MANY_PAGES'
   | 'PAGE_OUT_OF_RANGE'
   | 'VALIDATION_FAILED'

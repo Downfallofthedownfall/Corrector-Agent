@@ -8,11 +8,15 @@
   },
   "scripts": {
     "build": "pnpm -r --filter \"./packages/**\" --filter \"./apps/**\" run build",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
     "lint": "oxlint --deny-warnings packages apps",
     "test": "vitest run",
     "test:watch": "vitest",
-    "corrector": "node --conditions=@corrector/source apps/server/src/cli/main.ts"
+    "corrector": "node --conditions=@corrector/source apps/server/src/cli/main.ts",
+    "e2e": "pnpm --filter @corrector/web e2e",
+    "dev:web": "pnpm --filter @corrector/web dev",
+    "fixtures:build": "node apps/web/scripts/build-fixtures.mjs",
+    "eval": "node --conditions=@corrector/source apps/server/src/eval/main.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

@@ -7,8 +7,12 @@ fixture contains `assignment.*`, `submission.*` (PDFs generated from committed
 LaTeX/Markdown sources, formulas rendered as images) and `expected.yaml`, the
 list of planted issues.
 
-Status: not yet created. `synthetic-physics` is the next step for the M1
-acceptance run (≥ 80 % of planted 🔴 errors found).
+`synthetic-physics` covers every dimension listed in docs/09 plus a prior
+review with one wrong, one partial, two correct comments and one question.
+Rebuild the PDFs from the `*.src.html` sources with `pnpm fixtures:build`
+(Playwright; `PW_CHANNEL=msedge` uses an installed Edge) and score a real run
+with `pnpm eval --fixture synthetic-physics` (needs a model API key).
+`synthetic-programming` and `synthetic-writing` are not written yet.
 
 ## Real fixtures (private, never committed)
 

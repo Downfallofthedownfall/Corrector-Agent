@@ -5,6 +5,7 @@ import { extname } from 'node:path'
 import type { Job } from '@corrector/core'
 import { run, runChecked } from '@corrector/runner'
 import type { Config } from './config.ts'
+import { type OcrDocument, type OcrPage, type OcrRegion, recognizeDocument } from './deepseek-ocr.ts'
 import { CorrectorToolError } from './errors.ts'
 import type { JobWorkspace } from './store.ts'
 
@@ -87,20 +88,50 @@ export interface ExtractTextResult {
 
 const MAX_TEXT = 200_000
 
+/** Injectable network access (tests). */
+export interface ExtractDeps {
+  fetch?: typeof fetch | undefined
+  env?: NodeJS.ProcessEnv | undefined
+}
+
+/** DeepSeek OCR of a whole document, cached per file in ocr/ (pages are billed once). */
+export async function ocrDocument(ws: JobWorkspace, cfg: Config, file: ResolvedFile, signal?: AbortSignal, deps: ExtractDeps = {}): Promise<OcrDocument> {
+  if (cfg.ocr.adapter !== 'deepseek') {
+    throw new CorrectorToolError("OCR text needs ocr.adapter: 'deepseek'", 'OCR_UNAVAILABLE')
+  }
+  const cache = ws.path('ocr', `${cacheKey(file.path)}.${cfg.ocr.deepseek.purpose}.json`)
+  if (existsSync(cache)) return JSON.parse(await readFile(cache, 'utf8')) as OcrDocument
+  const doc = await recognizeDocument(file.absolute, cfg.ocr.deepseek, { signal, fetch: deps.fetch, env: deps.env })
+  await ws.writeJson(ws.rel(cache), doc)
+  return doc
+}
+
+function formatOcrPage(p: OcrPage): string {
+  const regions = p.regions.map((r) => `  [${r.label}] bbox=[${r.bbox.map((v) => v.toFixed(3)).join(', ')}]`)
+  return [`=== page ${p.page} (OCR${p.finishReason === 'length' ? ', truncated by the recognizer' : ''}) ===`, p.text, ...(regions.length ? ['layout:', ...regions] : [])].join('\n')
+}
+
 export async function extractText(
   ws: JobWorkspace,
   cfg: Config,
   job: Job,
-  target: { role?: FileRole; path?: string; pages?: number[] },
+  target: { role?: FileRole; path?: string; pages?: number[]; source?: 'text-layer' | 'ocr' },
   signal?: AbortSignal,
+  deps: ExtractDeps = {},
 ): Promise<ExtractTextResult> {
   const file = await resolveInput(ws, job, target)
-  if (file.kind === 'image') {
-    throw new CorrectorToolError('images have no text layer; use corrector_render_pages', 'FILE_TYPE_UNSUPPORTED')
-  }
   if (file.kind === 'text') {
     const raw = await readFile(file.absolute, 'utf8')
     return { path: file.path, mediaType: file.mediaType, pageCount: null, text: raw.slice(0, MAX_TEXT), truncated: raw.length > MAX_TEXT }
+  }
+  if (target.source === 'ocr') {
+    const doc = await ocrDocument(ws, cfg, file, signal, deps)
+    const wanted = selectPages(doc.pages.length, target.pages)
+    const text = wanted.map((p) => formatOcrPage(doc.pages[p - 1]!)).join('\n\n')
+    return { path: file.path, mediaType: file.mediaType, pageCount: doc.pageCount, text: text.slice(0, MAX_TEXT), truncated: text.length > MAX_TEXT }
+  }
+  if (file.kind === 'image') {
+    throw new CorrectorToolError("images have no text layer; use corrector_render_pages or source: 'ocr'", 'FILE_TYPE_UNSUPPORTED')
   }
   const pages = await pdfPages(ws, cfg, file, signal)
   const wanted = selectPages(pages.length, target.pages)
@@ -110,11 +141,29 @@ export async function extractText(
 
 export interface RenderedPage {
   page: number
-  /** Job-relative PNG path. */
-  image: string
+  /** Job-relative PNG path (absent when DeepSeek OCR replaced rendering). */
+  image?: string
   dpi: number
   /** Present when the model has no vision and OCR was used. */
   ocrText?: string
+}
+
+/** Run tasks with at most `limit` in flight, keeping input order. */
+export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = Array.from({ length: items.length })
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await fn(items[i]!)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker))
+  return out
+}
+
+function overlaps(a: OcrRegion['bbox'], b: OcrRegion['bbox']): boolean {
+  return a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
 }
 
 export interface RenderResult {
@@ -154,10 +203,33 @@ export async function renderPages(
   job: Job,
   target: { role?: FileRole; path?: string; pages?: number[] | 'all'; quality: 'overview' | 'detail' },
   signal?: AbortSignal,
+  deps: ExtractDeps = {},
 ): Promise<RenderResult> {
   const file = await resolveInput(ws, job, target)
   const role = target.role ?? 'submission'
   const dirKey = target.path ? `file-${cacheKey(file.path)}` : role
+  const limitPages = (count: number) => {
+    if (count > cfg.render.maxPagesPerCall) {
+      throw new CorrectorToolError(
+        `at most ${cfg.render.maxPagesPerCall} pages per call (asked for ${count}); request them in batches`,
+        'TOO_MANY_PAGES',
+      )
+    }
+  }
+
+  // Without vision, DeepSeek OCR reads the document directly: no page images are needed.
+  if (!cfg.vision && cfg.ocr.adapter === 'deepseek') {
+    const doc = await ocrDocument(ws, cfg, file, signal, deps)
+    const wanted = selectPages(doc.pages.length, target.pages)
+    limitPages(wanted.length)
+    await ws.markOcrPages(wanted.map((p) => `${role}:${p}`))
+    return {
+      path: file.path,
+      pageCount: doc.pageCount,
+      pages: wanted.map((p) => ({ page: p, dpi: 0, ocrText: formatOcrPage(doc.pages[p - 1]!) })),
+      ocr: true,
+    }
+  }
   if (file.kind === 'image') {
     // Images are their own single page.
     return { path: file.path, pageCount: 1, pages: [{ page: 1, image: `@worktree/${file.path}`, dpi: 0 }], ocr: false }
@@ -165,23 +237,19 @@ export async function renderPages(
   if (file.kind !== 'pdf') throw new CorrectorToolError('only PDFs and images can be rendered', 'FILE_TYPE_UNSUPPORTED')
   const total = (await pdfPages(ws, cfg, file, signal)).length
   const wanted = selectPages(total, target.pages)
-  if (wanted.length > cfg.render.maxPagesPerCall) {
-    throw new CorrectorToolError(
-      `at most ${cfg.render.maxPagesPerCall} pages per call (asked for ${wanted.length}); request them in batches`,
-      'TOO_MANY_PAGES',
-    )
-  }
+  limitPages(wanted.length)
   const dpi = target.quality === 'detail' ? cfg.render.detailDpi : cfg.render.overviewDpi
   const subdir = target.quality === 'detail' ? `pages/${dirKey}/detail` : `pages/${dirKey}`
   await mkdir(ws.path(subdir), { recursive: true })
-  const pages: RenderedPage[] = []
-  for (const page of wanted) {
+  const pages = await mapLimit(wanted, cfg.concurrency, async (page): Promise<RenderedPage> => {
     const base = ws.path(subdir, pageName(page))
     if (!existsSync(`${base}.png`)) await renderOne(cfg, file.absolute, page, dpi, base, signal)
-    pages.push({ page, image: ws.rel(`${base}.png`), dpi })
-  }
+    return { page, image: ws.rel(`${base}.png`), dpi }
+  })
   if (!cfg.vision) {
-    for (const p of pages) p.ocrText = await ocrImage(cfg, ws.path(p.image), signal)
+    await mapLimit(pages, cfg.concurrency, async (p) => {
+      p.ocrText = await ocrImage(cfg, ws.path(p.image!), signal)
+    })
     await ws.markOcrPages(pages.map((p) => `${role}:${p.page}`))
   }
   return { path: file.path, pageCount: total, pages, ocr: !cfg.vision }
@@ -202,7 +270,8 @@ export async function pageSize(cfg: Config, pdf: string, page: number, signal?: 
 
 export interface CropResult {
   cropId: string
-  image: string
+  /** Job-relative PNG path (absent when DeepSeek OCR replaced rendering). */
+  image?: string
   page: number
   dpi: number
   bbox: [number, number, number, number]
@@ -215,15 +284,32 @@ export async function crop(
   job: Job,
   target: { role?: FileRole; path?: string; page: number; bbox: [number, number, number, number]; dpi?: number },
   signal?: AbortSignal,
+  deps: ExtractDeps = {},
 ): Promise<CropResult> {
   const file = await resolveInput(ws, job, target)
-  if (file.kind !== 'pdf') throw new CorrectorToolError('crop is only supported for PDFs', 'FILE_TYPE_UNSUPPORTED')
-  const total = (await pdfPages(ws, cfg, file, signal)).length
-  selectPages(total, [target.page])
   const [x, y, w, h] = target.bbox
   if (x + w > 1.0001 || y + h > 1.0001 || w <= 0 || h <= 0) {
     throw new CorrectorToolError('bbox must be [x, y, w, h] with 0 < w, h and x + w ≤ 1, y + h ≤ 1', 'VALIDATION_FAILED')
   }
+  if (!cfg.vision && cfg.ocr.adapter === 'deepseek') {
+    // Without vision, a crop is the OCR text of the layout regions inside the box.
+    const doc = await ocrDocument(ws, cfg, file, signal, deps)
+    selectPages(doc.pages.length, [target.page])
+    const page = doc.pages[target.page - 1]!
+    const inside = page.regions.filter((r) => overlaps(r.bbox, target.bbox))
+    await ws.markOcrPages([`${target.role ?? 'submission'}:${target.page}`])
+    const cropId = `c-${createHash('sha256').update(`${file.path}|${target.page}|${target.bbox.join(',')}|ocr`).digest('hex').slice(0, 10)}`
+    return {
+      cropId,
+      page: target.page,
+      dpi: 0,
+      bbox: target.bbox,
+      ocrText: inside.length > 0 ? inside.map((r) => r.label).join('\n') : `(no layout region in this box; full page text follows)\n${page.text}`,
+    }
+  }
+  if (file.kind !== 'pdf') throw new CorrectorToolError('crop is only supported for PDFs', 'FILE_TYPE_UNSUPPORTED')
+  const total = (await pdfPages(ws, cfg, file, signal)).length
+  selectPages(total, [target.page])
   const dpi = Math.min(Math.max(target.dpi ?? cfg.render.detailDpi, 72), 600)
   const size = await pageSize(cfg, file.absolute, target.page, signal)
   const scale = dpi / 72

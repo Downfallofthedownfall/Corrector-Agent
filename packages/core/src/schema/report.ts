@@ -39,14 +39,34 @@ export const PlannedCommandSchema = z.object({
   description: z.string(),
   /** Whether it writes externally. */
   mutates: z.boolean(),
+  /** Before running, write the plan's extraFiles below this directory (placeholders allowed). */
+  writeFilesTo: z.string().optional(),
+  /** What to read from stdout to build a PublishRecord. */
+  capture: z
+    .enum(['issue-comment-url', 'issue-comment-json', 'issue-url', 'issue-edit', 'pr-url', 'pr-edit', 'review-json', 'none'])
+    .optional(),
+  /** Report part (1-based) this step publishes, when the body is split. */
+  part: z.number().int().min(1).optional(),
+  /** Cleanup step: runs even when an earlier step failed. */
+  always: z.boolean().optional(),
 })
 export type PlannedCommand = z.infer<typeof PlannedCommandSchema>
+
+/** Placeholders resolved at execution time inside argv, cwd and writeFilesTo. */
+export const PLAN_PLACEHOLDERS = {
+  /** Fresh temporary directory holding tempFiles. */
+  tmp: '<tmp>',
+  /** Number of the issue created by an earlier step. */
+  createdIssue: '<created-issue>',
+} as const
 
 export const PublishPlanSchema = z.object({
   mode: FeedbackModeSchema,
   targetLabel: z.string(),
   bodyMarkdown: z.string(),
   extraFiles: z.array(z.object({ path: z.string(), content: z.string() })).optional(),
+  /** Files written to `<tmp>/<name>` before the steps run (bodies, JSON payloads). */
+  tempFiles: z.array(z.object({ name: z.string().regex(/^[\w.-]+$/), content: z.string() })).optional(),
   steps: z.array(PlannedCommandSchema),
   warnings: z.array(z.string()),
   /** sha256 over the plan content; must be echoed back to execute. */

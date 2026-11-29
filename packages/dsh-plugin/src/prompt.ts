@@ -18,6 +18,9 @@ reviews your report in a GUI and decides what to post.
               for EVERY page (in batches). Formulas are often images: do not rely on
               extracted text. Use corrector_crop at high DPI whenever a symbol, sign,
               exponent or index is ambiguous. Note content cut off at page edges.
+              If corrector_job_info reports ocr "deepseek", corrector_extract_text
+              with source "ocr" returns recognized text with layout boxes that you
+              can pass to corrector_crop.
 2 structure - Build the task tree from the ASSIGNMENT (ids exactly as printed, points,
               required/formal/bonus/ungraded, numeric results, due date). Locate each
               task in the submission. Confirm the submission really answers THIS

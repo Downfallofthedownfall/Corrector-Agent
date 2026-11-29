@@ -145,3 +145,26 @@ describe('harness integration helpers', () => {
     expect(notificationToEvents({ method: 'session.status', params: {} }, started)).toEqual([])
   })
 })
+
+describe('model advice (DeepSeek models, 2026-11)', () => {
+  it('flags text-only models with vision on, retired aliases and missing OCR', async () => {
+    const { modelAdvice } = await import('../src/config.ts')
+    const ocr = { adapter: 'none' as const, command: [], deepseek: { baseUrl: 'https://api.deepseek.com', purpose: 'rich_layout_recognition' as const, apiKeyEnv: 'DEEPSEEK_API_KEY', timeoutMs: 1 } }
+    expect(modelAdvice({ model: { provider: 'deepseek-official', id: 'deepseek-flash', vision: true }, ocr })).toEqual([])
+    expect(modelAdvice({ model: { provider: 'deepseek-official', id: 'deepseek-v4-pro', vision: true }, ocr })[0]).toContain('does not accept images')
+    expect(modelAdvice({ model: { provider: 'deepseek-official', id: 'deepseek-v4-flash', vision: true }, ocr })[0]).toContain('retired alias')
+    expect(modelAdvice({ model: { provider: 'deepseek-official', id: 'deepseek-v4-pro', vision: false }, ocr })[0]).toContain('no OCR adapter')
+    expect(modelAdvice({ model: { provider: 'deepseek-official', id: 'deepseek-v4-pro', vision: false }, ocr: { ...ocr, adapter: 'deepseek' } })).toEqual([])
+  })
+
+  it('passes the OCR adapter and concurrency through to the plugin patch', async () => {
+    const { home } = setup()
+    mkdirSync(home, { recursive: true })
+    writeFileSync(join(home, 'config.yaml'), 'model: { id: deepseek-v4-pro, vision: false }\nocr: { adapter: deepseek }\nconcurrency: 2\n')
+    const config = await loadConfig(home)
+    const entry = (parseYaml(patchYaml(config, '/p.js')) as { insert: { config: { ocr: { adapter: string; deepseek: { apiKeyEnv: string } }; concurrency: number } }[] }[])[0]!.insert[0]!
+    expect(entry.config.ocr.adapter).toBe('deepseek')
+    expect(entry.config.ocr.deepseek.apiKeyEnv).toBe('DEEPSEEK_API_KEY')
+    expect(entry.config.concurrency).toBe(2)
+  })
+})

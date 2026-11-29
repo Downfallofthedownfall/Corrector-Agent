@@ -51,11 +51,54 @@ export const ServerConfigSchema = z.object({
       pdftoppm: argv.default(['pdftoppm']),
     })
     .default({ git: ['git'], gh: ['gh'], pdftotext: ['pdftotext'], pdftoppm: ['pdftoppm'] }),
+  /**
+   * OCR when the model has no vision. 'deepseek' uses the DeepSeek OCR API
+   * (needs the API key in the environment, no Poppler rendering).
+   */
   ocr: z
-    .object({ adapter: z.enum(['none', 'command']).default('none'), command: z.array(z.string()).default([]) })
-    .default({ adapter: 'none', command: [] }),
+    .object({
+      adapter: z.enum(['none', 'command', 'deepseek']).default('none'),
+      command: z.array(z.string()).default([]),
+      deepseek: z
+        .object({
+          baseUrl: z.string().url().default('https://api.deepseek.com'),
+          purpose: z.enum(['text_recognition', 'rich_layout_recognition']).default('rich_layout_recognition'),
+          apiKeyEnv: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).default('DEEPSEEK_API_KEY'),
+          timeoutMs: z.number().int().positive().default(180_000),
+        })
+        .default({ baseUrl: 'https://api.deepseek.com', purpose: 'rich_layout_recognition', apiKeyEnv: 'DEEPSEEK_API_KEY', timeoutMs: 180_000 }),
+    })
+    .default({
+      adapter: 'none',
+      command: [],
+      deepseek: { baseUrl: 'https://api.deepseek.com', purpose: 'rich_layout_recognition', apiKeyEnv: 'DEEPSEEK_API_KEY', timeoutMs: 180_000 },
+    }),
+  /** Pages rendered (or OCR'd by command) in parallel. */
+  concurrency: z.number().int().min(1).max(16).default(4),
 })
 export type ServerConfigFile = z.infer<typeof ServerConfigSchema>
+
+/** Model ids from the DeepSeek pricing page (2026-11): which accept images. */
+const DEEPSEEK_MODELS: Record<string, { vision: boolean; note?: string }> = {
+  'deepseek-flash': { vision: true },
+  'deepseek-v4-pro': { vision: false },
+  'deepseek-v4-flash': { vision: true, note: 'retired alias, routed to deepseek-flash' },
+  'deepseek-v4-flash-vision-exp': { vision: true, note: 'retired alias, routed to deepseek-flash' },
+}
+
+/** Problems with the model/vision/OCR combination, for `doctor` and the GUI health banner. */
+export function modelAdvice(config: Pick<ServerConfigFile, 'model' | 'ocr'>): string[] {
+  const advice: string[] = []
+  const known = config.model.provider === 'deepseek-official' ? DEEPSEEK_MODELS[config.model.id] : undefined
+  if (known?.note) advice.push(`${config.model.id} is a ${known.note}; use deepseek-flash`)
+  if (known && config.model.vision && !known.vision) {
+    advice.push(`${config.model.id} does not accept images: set model.vision: false and ocr.adapter: deepseek, or use deepseek-flash`)
+  }
+  if (!config.model.vision && config.ocr.adapter === 'none') {
+    advice.push('model.vision is false but no OCR adapter is configured (ocr.adapter: deepseek or command)')
+  }
+  return advice
+}
 
 export interface ServerConfig extends ServerConfigFile {
   home: string

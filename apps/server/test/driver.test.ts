@@ -118,7 +118,7 @@ describe('runJob', () => {
     const saved = await store.get(job.id)
     expect(saved.status).toBe('review')
     expect(saved.dsh).toEqual({ sessionId: 'session-fake', provider: 'deepseek-official', model: 'deepseek-flash' })
-    expect(events).toEqual(['job.status', 'approval.request', 'job.status', 'report.ready'])
+    expect(events).toEqual(['job.status', 'job.status', 'report.ready'])
   })
 
   it('rejects approvals by default (fail closed)', async () => {

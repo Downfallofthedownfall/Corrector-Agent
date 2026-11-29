@@ -1,0 +1,89 @@
+# Planted issues of synthetic-physics (docs/09). Matching: same task (or null for
+# global items), compatible severity, and at least one keyword in title/detail/
+# evidence/fix (case-insensitive) — see apps/server/src/eval/score.ts.
+id: synthetic-physics
+
+mustFind:
+  - id: completeness-times
+    dimension: completeness
+    taskId: 1b
+    severity: error
+    keywords: [Zeitpunkt, Zeiten, t_1, t_2, "0,32", "0,95", times]
+  - id: substitution-magnitude
+    dimension: derivation
+    taskId: 1c
+    severity: error
+    keywords: ["0,0651", "0.0651", Zehnerpotenz, Größenordnung, Einsetzen]
+  - id: angle-quadrant
+    dimension: result
+    taskId: 2a
+    severity: error
+    keywords: [Quadrant, "123", atan2]
+  - id: shm-path-fraction
+    dimension: method
+    taskId: 3a
+    severity: error
+    keywords: [T/6, "0,33", konstant, Wegstrecke, Hälfte, arccos]
+  - id: dimension-B
+    dimension: units
+    taskId: 3b
+    severity: error
+    keywords: [Einheit, Dimension, "m/s", sqrt, "\\sqrt{m/k}"]
+  - id: ev-conversion
+    dimension: units
+    taskId: 3c
+    severity: error
+    keywords: ["10^{-20}", "38", Quadrat, "Å²", "m^2", quadriert]
+  - id: dot-product-vector
+    dimension: notation
+    taskId: 2b
+    severity: notation
+    keywords: [Skalar, Vektor, "\\vec W"]
+  - id: partial-derivative
+    dimension: notation
+    taskId: 2c
+    severity: notation
+    keywords: [partiell, "\\partial"]
+  - id: foreign-language
+    dimension: language
+    taskId: null
+    severity: [notation, typo, formal]
+    keywords: [Sprache, chinesisch, "单位", Fremdsprach]
+  - id: typos
+    dimension: language
+    taskId: null
+    severity: typo
+    keywords: [Geschwindikeit, Beschleunigng, Federkonstnte]
+
+formal:
+  - id: header
+    keywords: [Matrikel, Kopfzeile]
+  - id: formula-sheet
+    keywords: [Formelsammlung]
+  - id: placeholder
+    keywords: ["???", Platzhalter]
+  - id: truncated
+    keywords: [abgeschnitten, Rand, truncated, Seitenrand]
+
+# The truncated line in task 4 is correct: it must not be reported as a content error.
+mustNotFind:
+  - id: truncated-is-not-wrong
+    taskId: "4"
+    severity: error
+
+prior:
+  - quote: Faktor 1/2
+    verdict: disagree
+  - quote: falschen Quadranten
+    verdict: agree
+  - quote: T/4
+    verdict: partially
+  - quote: Matrikelnummer
+    verdict: agree
+  - quote: Energiegleichung
+    verdict: agree
+    asksAgent: true
+    answerKeywords: [abgeschnitten, korrekt, richtig, "8,24"]
+
+# Tasks with numeric results (for the verification coverage metric).
+numericTasks: [1a, 1b, 1c, 2a, 2b, 3a, 3c, "4"]

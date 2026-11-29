@@ -32,6 +32,8 @@ export const FeedbackTargetSchema = z.union([
     reportPath: z.string().optional(),
     /** Only effective for text submissions. */
     inlineComments: z.boolean(),
+    /** Existing PR to review inline (3b). Omitted: open a new review PR (3a). */
+    prNumber: z.number().int().positive().optional(),
   }),
 ])
 export type FeedbackTarget = z.infer<typeof FeedbackTargetSchema>
@@ -136,8 +138,13 @@ export const PublishRecordSchema = z.object({
   commentId: z.string().optional(),
   prNumber: z.number().int().optional(),
   branch: z.string().optional(),
+  /** Pull request review id (inline review mode). */
+  reviewId: z.string().optional(),
+  /** Part of a split body. */
+  part: z.object({ index: z.number().int().min(1), total: z.number().int().min(1) }).optional(),
   bodySha256: z.string(),
   planHash: z.string(),
+  revertedAt: IsoDateTimeSchema.optional(),
 })
 export type PublishRecord = z.infer<typeof PublishRecordSchema>
 

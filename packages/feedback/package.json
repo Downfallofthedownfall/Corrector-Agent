@@ -1,0 +1,22 @@
+{
+  "name": "@corrector/feedback",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "@corrector/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@corrector/core": "workspace:*",
+    "@corrector/runner": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

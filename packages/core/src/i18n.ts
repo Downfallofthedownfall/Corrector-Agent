@@ -64,6 +64,31 @@ const dict = {
     zh: '批改：{stem}（{assignment}）',
     en: 'Review: {stem} ({assignment})',
   },
+  'pr.title': {
+    de: 'Review: {stem} ({assignment})',
+    zh: '批改：{stem}（{assignment}）',
+    en: 'Review: {stem} ({assignment})',
+  },
+  'pr.intro': {
+    de: 'Ergänzende Korrektur zu `{file}` ({assignment}).',
+    zh: '`{file}`（{assignment}）的补充批改。',
+    en: 'Supplementary review of `{file}` ({assignment}).',
+  },
+  'pr.counts': {
+    de: '🔴 {errors} inhaltliche Fehler · 🟡 {notation} Notation/Formulierung · {typos} Tippfehler · {formal} Formales',
+    zh: '🔴 {errors} 处内容错误 · 🟡 {notation} 处记号/表述 · {typos} 处拼写 · {formal} 项形式问题',
+    en: '🔴 {errors} content errors · 🟡 {notation} notation/wording · {typos} typos · {formal} formal issues',
+  },
+  'pr.fullReport': {
+    de: 'Vollständiger Bericht: [{path}]({path})',
+    zh: '完整报告：[{path}]({path})',
+    en: 'Full report: [{path}]({path})',
+  },
+  'review.unmapped': {
+    de: 'Befunde ohne Zeilenbezug im Diff',
+    zh: '无法定位到 diff 行的问题',
+    en: 'Findings not tied to a line in the diff',
+  },
   'quote.open': { de: '„', zh: '“', en: '“' },
   'quote.close': { de: '“', zh: '”', en: '”' },
   colon: { de: ':', zh: '：', en: ':' },

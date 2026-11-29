@@ -15,29 +15,57 @@ Corrector-Agent 批改仓库里的作业：读一份提交文件（PDF、Markdow
 
 学科不限。物理、数学、编程、写作等学科差异放在可插拔的 **Domain Pack** 里。
 
-> 当前状态：**M0 完成，M1 进行中**（核心类型与报告渲染、命令执行封装、Domain Pack、`dsh` 插件、intake 与 harness driver、临时 CLI）。反馈适配器（M2）和 GUI（M3）尚未开始。代码 agent 请先读 [`AGENTS.md`](AGENTS.md)。
+> 当前状态：M0–M3 的代码和验收测试已完成：核心类型与报告渲染、命令执行封装、Domain Pack、`dsh` 插件、反馈适配器、HTTP/WebSocket 后端、React GUI（Playwright 端到端测试通过）。**尚未用真实模型跑过评估**，M1/M4 的指标（🔴 召回率等）还没验证。代码 agent 请先读 [`AGENTS.md`](AGENTS.md)。
 
-## 开发
+## 使用
 
-需要 Node 24+、pnpm 12、git、GitHub CLI，以及 Poppler（`pdftoppm` / `pdftotext`；Git for Windows 自带的 xpdf 版 `pdftotext` 不够用）。`dsh` 依赖锁定为 `0.2.2-rc.5`。
+需要 Node 24+、pnpm 12、git、GitHub CLI（`gh auth login`），以及下面二选一：
+
+- **看图批改（推荐）**：Poppler（`pdftoppm` / `pdftotext`）+ 支持图像的模型 `deepseek-flash`。Git for Windows 自带的 xpdf 版 `pdftotext` 不够用。
+- **纯文本模型 / 没有 Poppler**：`model.vision: false` + `ocr.adapter: deepseek`，用 [DeepSeek OCR API](https://api-docs.deepseek.com/guides/ocr/) 直接识别 PDF（按页计费，约 $0.225 / 1000 页）。
 
 ```sh
 pnpm install
-pnpm lint && pnpm typecheck && pnpm test
 pnpm build
-pnpm corrector doctor          # 检查外部工具
+pnpm corrector doctor          # 检查外部工具、模型与 OCR 配置
+pnpm corrector serve           # GUI：http://127.0.0.1:4317/
 pnpm corrector run --repo <owner/repo|path> --submission <path> --assignment <path> --report-lang de --summary-lang zh
 ```
 
-模型 API key 通过环境变量（如 `DEEPSEEK_API_KEY`）或 `dsh` 的凭据服务提供，不写进仓库。本地配置在 `~/.corrector/config.yaml`（可用 `CORRECTOR_HOME` 改位置）。
+模型 API key 只通过环境变量（`DEEPSEEK_API_KEY`）或 `dsh` 的凭据服务提供，不写进仓库或配置文件。本地配置在 `~/.corrector/config.yaml`（可用 `CORRECTOR_HOME` 改位置），例如：
+
+```yaml
+model: { provider: deepseek-official, id: deepseek-flash, vision: true }
+defaults: { reportLang: de, summaryLang: zh }
+# 纯文本模型时：
+# model: { id: deepseek-v4-pro, vision: false }
+# ocr: { adapter: deepseek }        # purpose: rich_layout_recognition（默认）| text_recognition
+concurrency: 4                      # 并行渲染页数
+```
+
+## 开发
+
+```sh
+pnpm lint && pnpm typecheck && pnpm test     # 单元与集成测试
+PW_CHANNEL=msedge pnpm e2e                   # GUI 端到端（Playwright；CI 用 chromium）
+pnpm dev:web                                 # Vite 开发服务器，配合 `pnpm corrector serve --fake-harness`
+pnpm fixtures:build                          # 由源文件重新生成合成样例 PDF
+pnpm eval [--fixture id] [--model id]        # 用真实模型跑回归评估，输出 Markdown 对比表
+CORRECTOR_E2E_REPO=<owner>/<sandbox> pnpm vitest run packages/feedback   # 真实 GitHub 集成测试
+```
+
+`corrector serve --fake-harness` 用脚本化的假运行时代替模型，可以不花钱试用完整 GUI 流程。
 
 | 包 | 内容 |
 |---|---|
 | `packages/core` | zod schema、i18n、报告与摘要渲染（过滤、@ 改写、隐藏标记、超长拆分）、校验、路径规则 |
 | `packages/runner` | 外部命令：参数数组、超时（杀进程树）、环境变量白名单、输出上限、日志 |
 | `packages/domain-packs` | Domain Pack / Course Profile 加载器，内置 physics / math / programming / writing |
-| `packages/dsh-plugin` | `corrector_*` 工具、系统提示词、策略钩子（拒绝一切 GitHub 写操作） |
-| `apps/server` | 配置、Job Store、仓库缓存与 worktree、intake、harness driver、CLI |
+| `packages/dsh-plugin` | `corrector_*` 工具、系统提示词、策略钩子（拒绝一切 GitHub 写操作）、DeepSeek OCR 适配 |
+| `packages/feedback` | gui / issue / pr 三种反馈：先生成计划再执行、`planHash` 校验、幂等、拆分、撤回 |
+| `apps/server` | 配置、Job Store、仓库缓存与 worktree、intake、harness driver、REST + WebSocket API、CLI、评估 |
+| `apps/web` | React GUI：任务列表、新建向导、运行视图、报告审阅、发布确认 |
+| `fixtures/synthetic` | 合成样例（无个人数据）：源文件、生成的 PDF、预埋问题清单 |
 
 ## 文档索引
 

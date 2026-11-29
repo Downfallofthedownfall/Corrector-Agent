@@ -26,6 +26,7 @@ export function pluginConfig(config: ServerConfig) {
     },
     binaries: { pdftotext: config.binaries.pdftotext, pdftoppm: config.binaries.pdftoppm },
     ocr: config.ocr,
+    concurrency: config.concurrency,
   }
 }
 

@@ -59,8 +59,12 @@ export class JobStore {
     return next
   }
 
+  /** Set the status; the error is kept only for 'failed'. */
   setStatus(id: string, status: JobStatus, error?: Job['error']): Promise<Job> {
-    return this.update(id, (job) => ({ ...job, status, ...(error ? { error } : {}) }))
+    return this.update(id, (job) => {
+      const { error: _previous, ...rest } = job
+      return { ...rest, status, ...(error ? { error } : status === 'failed' && job.error ? { error: job.error } : {}) }
+    })
   }
 
   /** The report, preferring the GUI-edited version. */

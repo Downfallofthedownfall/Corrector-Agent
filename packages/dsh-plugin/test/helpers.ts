@@ -33,7 +33,9 @@ export interface TestJob {
   config: Config
 }
 
-export function makeTestJob(opts: { status?: Job['status']; prior?: boolean; input?: Partial<JobInputDraft>; config?: Partial<Config> } = {}): TestJob {
+export function makeTestJob(
+  opts: { status?: Job['status']; prior?: boolean; input?: Partial<JobInputDraft>; config?: Omit<Parameters<typeof resolveConfig>[0], 'jobsRoot'> } = {},
+): TestJob {
   const root = mkdtempSync(join(tmpdir(), 'corrector-plugin-'))
   const jobsRoot = join(root, 'jobs')
   const worktree = join(root, 'worktree')

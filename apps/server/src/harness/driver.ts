@@ -26,7 +26,7 @@ export interface ApprovalRequest {
 
 export interface DriverHooks {
   onEvent?: (event: ServerEventBody) => void
-  /** GUI / terminal approval. Default: reject (fail closed). */
+  /** GUI / terminal approval; the hook announces the request itself. Default: reject (fail closed). */
   onApproval?: (request: ApprovalRequest) => Promise<ApprovalOutcome>
   /** Answers ask_user_question. Default: cancelled. */
   onQuestion?: (request: SdkUserQuestionRequest, signal: AbortSignal) => Promise<SdkUserQuestionResult>
@@ -35,6 +35,8 @@ export interface DriverHooks {
 export interface RunJobOptions {
   /** Extra turns (continue / queued images) after the kickoff before giving up. */
   maxExtraTurns?: number
+  /** Cancels the run: the dsh runtime is closed and the job becomes 'cancelled'. */
+  signal?: AbortSignal
 }
 
 export interface RunJobResult {
@@ -150,18 +152,17 @@ export async function runJob(
     approvalRequests: true,
     env: childEnv(entry),
     initializeTimeoutMs: 60_000,
-    onUserQuestion: async (request, { signal }) => {
-      emit({ type: 'question.request', requestId: request.requestId, questions: request.questions })
-      return hooks.onQuestion ? hooks.onQuestion(request, signal) : { cancelled: true }
-    },
+    onUserQuestion: async (request, { signal }) => (hooks.onQuestion ? hooks.onQuestion(request, signal) : { cancelled: true }),
   })
 
+  const onAbort = () => void harness.close()
+  opts.signal?.addEventListener('abort', onAbort, { once: true })
   try {
+    if (opts.signal?.aborted) throw new Error('cancelled before start')
     harness.client.start()
     harness.client.onRequest(async (method, params) => {
       if (method !== 'approval/request') throw new Error(`unsupported request ${method}`)
       const request = params as unknown as ApprovalRequest
-      emit({ type: 'approval.request', requestId: request.callId ?? '', tool: request.toolName, params: {}, ...(request.reason ? { reason: request.reason } : {}) })
       const outcome = hooks.onApproval ? await hooks.onApproval(request) : 'rejected'
       return { outcome }
     })
@@ -199,11 +200,17 @@ export async function runJob(
     if (finished) emit({ type: 'report.ready', reportPath: 'report.json' })
     return { finished, sessionId: session.id, turns, finalResponse }
   } catch (error) {
+    if (opts.signal?.aborted) {
+      await store.setStatus(jobId, 'cancelled')
+      emit({ type: 'job.status', status: 'cancelled' })
+      return { finished: false, sessionId: (await store.get(jobId)).dsh?.sessionId ?? '', turns: 0, finalResponse: '' }
+    }
     const message = error instanceof Error ? error.message : String(error)
     await store.setStatus(jobId, 'failed', { code: 'HARNESS_ERROR', message })
     emit({ type: 'error', code: 'HARNESS_ERROR', message })
     throw error
   } finally {
+    opts.signal?.removeEventListener('abort', onAbort)
     await harness.close()
   }
 }

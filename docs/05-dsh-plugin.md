@@ -113,6 +113,16 @@ ctx.tools.register(defineTool({
 
 `config.vision === false` 时，返回 OCR 结果（文本或 LaTeX），并在规范值里标注 `ocr: true`。插件会把这类页面上产生的发现，置信度上限设为 `medium`。
 
+OCR 适配器（`ocr.adapter`）：
+
+| 值 | 做法 |
+|---|---|
+| `command` | 先用 `pdftoppm` 渲染页面，再对每页图片运行本地 OCR 命令 |
+| `deepseek` | 把整份 PDF 发给 DeepSeek OCR API（`POST /v1/tools/ocr`，2026-11-13 发布，[文档](https://api-docs.deepseek.com/guides/ocr/)），不需要 Poppler 渲染。结果按文件缓存在 `jobs/<id>/ocr/`（按成功识别的页计费，不重复调用）。返回的 `<｜ref｜>…<｜box｜>[[x1,y1,x2,y2]]` 版面标记（0–1000）转成归一化 bbox，`corrector_crop` 在无视觉模式下返回框内区域的识别文本 |
+| `none` | 无视觉时直接报错 `OCR_UNAVAILABLE` |
+
+`corrector_extract_text` 另有 `source: 'ocr'`：即使模型能看图，也可以取 DeepSeek OCR 的文字和版面框，弥补 PDF 文字层里没有公式（公式是图片）的问题。DeepSeek 文档没有说明公式是否输出为 LaTeX，这一点还需用真实文件验证。
+
 ## 策略钩子（必须实现）
 
 `sdk` profile 可能自带 shell、文件写入、联网等通用工具。批改场景下要收紧：

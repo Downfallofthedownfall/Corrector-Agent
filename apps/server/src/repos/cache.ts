@@ -4,7 +4,7 @@
  * @corrector/runner (argv arrays, timeouts) — never a shell string.
  */
 import { existsSync } from 'node:fs'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { RepoRef } from '@corrector/core'
 import { type RunLogger, runChecked } from '@corrector/runner'
@@ -120,8 +120,54 @@ export class RepoCache {
     return { gitDir, commitSha, worktreePath }
   }
 
+  /** Resolve a repository to a commit without creating a worktree (file browser, path rules). */
+  async resolve(ref: RepoRef): Promise<{ gitDir: string; commitSha: string }> {
+    if (ref.kind === 'github') {
+      const gitDir = await this.ensureClone(ref.owner, ref.repo)
+      return { gitDir, commitSha: await this.resolveRef(gitDir, ref.ref, true) }
+    }
+    const gitDir = resolve(ref.path)
+    if (!existsSync(join(gitDir, '.git'))) return { gitDir, commitSha: 'local' }
+    return { gitDir, commitSha: await this.resolveRef(gitDir, undefined, false) }
+  }
+
+  /** One directory level of the repository at a commit. */
+  async listTree(gitDir: string, commitSha: string, path = ''): Promise<{ name: string; path: string; type: 'file' | 'dir' }[]> {
+    const clean = path.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+    if (clean.split('/').includes('..')) throw new Error('invalid path')
+    if (commitSha === 'local') {
+      const entries = await readdir(join(gitDir, clean), { withFileTypes: true })
+      return entries
+        .filter((e) => e.name !== '.git' && (e.isFile() || e.isDirectory()))
+        .map((e) => ({ name: e.name, path: clean ? `${clean}/${e.name}` : e.name, type: e.isDirectory() ? ('dir' as const) : ('file' as const) }))
+        .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1))
+    }
+    const r = await this.git(['-C', gitDir, 'ls-tree', '-z', clean ? `${commitSha}:${clean}` : commitSha])
+    return r.stdout
+      .split('\0')
+      .filter(Boolean)
+      .map((line) => {
+        const [meta, name = ''] = line.split('\t')
+        const type = meta?.split(' ')[1] === 'tree' ? ('dir' as const) : ('file' as const)
+        return { name, path: clean ? `${clean}/${name}` : name, type }
+      })
+      .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1))
+  }
+
   /** Files of the repository at a commit (for path rules and the GUI file browser). */
   async listFiles(gitDir: string, commitSha: string): Promise<string[]> {
+    if (commitSha === 'local') {
+      const out: string[] = []
+      const walk = async (dir: string, prefix: string): Promise<void> => {
+        for (const e of await readdir(dir, { withFileTypes: true })) {
+          if (e.name === '.git' || e.name === 'node_modules') continue
+          if (e.isDirectory()) await walk(join(dir, e.name), `${prefix}${e.name}/`)
+          else if (e.isFile()) out.push(`${prefix}${e.name}`)
+        }
+      }
+      await walk(gitDir, '')
+      return out.sort()
+    }
     const r = await this.git(['-C', gitDir, 'ls-tree', '-r', '--name-only', '-z', commitSha])
     return r.stdout.split('\0').filter(Boolean)
   }

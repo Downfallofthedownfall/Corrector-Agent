@@ -1,0 +1,10 @@
+# How the eval runs this fixture (apps/server/src/eval). The fixture directory
+# itself is the repository (a plain local directory).
+id: synthetic-physics
+submission: submission.pdf
+assignment: assignment.pdf
+priorReviewFile: prior-review.md
+domainPack: physics
+course: course.yaml
+reportLang: de
+summaryLang: en

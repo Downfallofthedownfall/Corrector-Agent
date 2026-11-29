@@ -1,0 +1,9 @@
+id: synthetic-physik-1
+domainPack: physics
+reportLang: de
+header:
+  required: [name, studentId, tutorialGroup]
+requiredItems:
+  - id: formelsammlung
+    matchTask: { titleRegex: 'Formelsammlung' }
+    note: Jede Woche Pflicht (1 P.)

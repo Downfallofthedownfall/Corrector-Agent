@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { run, toolVersion } from '@corrector/runner'
-import type { ServerConfig } from './config.ts'
+import { modelAdvice, type ServerConfig } from './config.ts'
 
 export interface ToolHealth {
   name: string
@@ -15,6 +15,7 @@ const HINTS: Record<string, string> = {
   pdftoppm: 'Install Poppler (pdftoppm/pdftotext), e.g. `winget install oschwartz10612.Poppler` or `apt install poppler-utils`.',
   pdftotext: 'Install Poppler (pdftoppm/pdftotext).',
   python3: 'Install Python 3 (numpy, sympy recommended).',
+  // Without Poppler, a text-only setup still works: model.vision: false + ocr.adapter: deepseek.
 }
 
 /** Availability of the external tools (GET /api/health, `corrector doctor`). */
@@ -51,5 +52,27 @@ export async function checkHealth(config: ServerConfig): Promise<ToolHealth[]> {
     dshVersion = null
   }
   results.push({ name: 'dsh', ok: dshVersion !== null, version: dshVersion, ...(dshVersion ? {} : { hint: 'Run pnpm install.' }) })
+
+  const advice = modelAdvice(config)
+  results.push({
+    name: 'model',
+    ok: advice.length === 0,
+    version: `${config.model.provider}/${config.model.id} (vision: ${config.model.vision})`,
+    ...(advice.length ? { hint: advice.join('; ') } : {}),
+  })
+  if (config.ocr.adapter === 'deepseek') {
+    const keySet = Boolean(process.env[config.ocr.deepseek.apiKeyEnv])
+    results.push({
+      name: 'deepseek-ocr',
+      ok: keySet,
+      version: config.ocr.deepseek.purpose,
+      ...(keySet ? {} : { hint: `set $${config.ocr.deepseek.apiKeyEnv} (DeepSeek OCR API)` }),
+    })
+    // Without vision, DeepSeek OCR reads the PDFs directly: page rendering is not needed.
+    if (!config.model.vision) {
+      const ppm = results.find((r) => r.name === 'pdftoppm')
+      if (ppm && !ppm.ok) Object.assign(ppm, { ok: true, hint: 'not needed: vision is off and DeepSeek OCR reads the PDFs' })
+    }
+  }
   return results
 }
