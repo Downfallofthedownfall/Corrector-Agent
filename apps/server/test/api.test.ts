@@ -148,7 +148,11 @@ describe('job lifecycle over HTTP and WebSocket', () => {
     ws2.addEventListener('message', (m) => replay.push(JSON.parse(String(m.data)) as ServerEvent))
     await new Promise((r) => setTimeout(r, 300))
     ws2.close()
-    expect(replay.map((e) => e.seq)).toEqual([lastSeq - 1, lastSeq])
+    // The run may still be finishing, so events after lastSeq can follow; none before since+1.
+    const replayed = replay.map((e) => e.seq)
+    expect(replayed.slice(0, 2)).toEqual([lastSeq - 1, lastSeq])
+    expect(replayed).toEqual(replayed.toSorted((a, b) => a - b))
+    expect(new Set(replayed).size).toBe(replayed.length)
 
     const { data } = await api<{ report: Report; edited: boolean }>('GET', `/api/jobs/${id}/report`)
     expect(data.edited).toBe(false)
