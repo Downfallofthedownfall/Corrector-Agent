@@ -96,7 +96,11 @@ export function checkClaims(stdout: string, claims: readonly ClaimInput[]): Veri
 }
 
 /** Environment for scripts: no proxies, no tokens, nothing but what the interpreter needs. */
-const COMPUTE_ENV = ['PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'HOME', 'USERPROFILE']
+const COMPUTE_ENV = [
+  'PATH', 'SYSTEMROOT', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'HOME', 'USERPROFILE',
+  // In the desktop app the "node" runtime is the Electron executable running as Node.
+  'ELECTRON_RUN_AS_NODE',
+]
 
 export async function runCompute(ws: JobWorkspace, cfg: Config, input: ComputeInput, confine: Confine, signal?: AbortSignal): Promise<Verification> {
   if (!input.script.trim()) throw new CorrectorToolError('script is empty', 'VALIDATION_FAILED')

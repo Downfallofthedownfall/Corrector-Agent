@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Cpu, CircleCheck, CircleX, KeyRound, ShieldCheck, Trash2, TriangleAlert, Wrench } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api/client.ts'
 import type { HealthResponse } from '../api/types.ts'
-import { Badge, Button, Card, ErrorBox, Field } from '../components/ui.tsx'
+import { Button, Callout, Card, ErrorBox, Field, PageHeader, Pill, Skeleton } from '../components/ui.tsx'
 import { useT } from '../i18n.ts'
+import { toast } from '../state/ui.ts'
 
 interface KeyStatus {
   set: boolean
@@ -39,6 +41,7 @@ function ApiKeyCard() {
       setKey('')
       setVerification(data.verification)
       qc.setQueryData(['secrets'], { deepseek: data.deepseek })
+      toast('ok', t('settings.key.savedToast'))
       void qc.invalidateQueries({ queryKey: ['health'] })
     },
     onError: (e) => {
@@ -55,19 +58,24 @@ function ApiKeyCard() {
   })
   const s = status.data?.deepseek
   return (
-    <Card testId="api-key-card">
-      <h2>{t('settings.key.title')}</h2>
-      <p className="muted small">{t('settings.key.help')}</p>
-      <p data-testid="key-status">
+    <Card testId="api-key-card" title={t('settings.key.title')} icon={KeyRound} description={t('settings.key.help')}>
+      <div className="key-status" data-testid="key-status">
+        {s?.set ? <ShieldCheck size={18} className="ok-text" aria-hidden /> : <TriangleAlert size={18} className="warn-text" aria-hidden />}
         {s?.set ? (
           <>
-            <Badge tone="ok">{t('settings.key.set', { last4: s.last4 ?? '' })}</Badge>{' '}
+            <Pill tone="ok">{t('settings.key.set', { last4: s.last4 ?? '' })}</Pill>
             <span className="muted small">{s.source === 'gui' ? t('settings.key.fromGui') : t('settings.key.fromEnv')}</span>
           </>
         ) : (
-          <Badge tone="warn">{t('settings.key.unset')}</Badge>
+          <Pill tone="warn">{t('settings.key.unset')}</Pill>
         )}
-      </p>
+        <span className="spacer" />
+        {s?.source === 'gui' ? (
+          <Button kind="ghost" size="sm" icon={Trash2} onClick={() => remove.mutate()} disabled={remove.isPending}>
+            {t('settings.key.remove')}
+          </Button>
+        ) : null}
+      </div>
       <form
         className="row"
         onSubmit={(e) => {
@@ -89,18 +97,15 @@ function ApiKeyCard() {
         <Button kind="primary" type="submit" disabled={!key.trim() || save.isPending} testId="api-key-save">
           {save.isPending ? t('settings.key.verifying') : t('settings.key.save')}
         </Button>
-        {s?.source === 'gui' ? (
-          <Button kind="ghost" onClick={() => remove.mutate()} disabled={remove.isPending}>
-            {t('settings.key.remove')}
-          </Button>
-        ) : null}
       </form>
       {verification ? (
-        verification.ok ? (
-          <p className="ok-text small">{t('settings.key.verified', { models: (verification.models ?? []).join(', ') || '—' })}</p>
-        ) : (
-          <p className="warn-text small">{verification.message}</p>
-        )
+        <div style={{ marginTop: '0.9rem' }}>
+          {verification.ok ? (
+            <Callout tone="ok">{t('settings.key.verified', { models: (verification.models ?? []).join(', ') || '—' })}</Callout>
+          ) : (
+            <Callout tone="warn">{verification.message}</Callout>
+          )}
+        </div>
       ) : null}
       <ErrorBox error={save.error ?? remove.error ?? status.error} />
     </Card>
@@ -119,66 +124,104 @@ function ModelCard() {
     mutationFn: (c: ConfigView) => api<ConfigView>('PUT', '/api/config', c),
     onSuccess: (data) => {
       qc.setQueryData(['config'], data)
+      toast('ok', t('settings.saved'))
       void qc.invalidateQueries({ queryKey: ['health'] })
     },
   })
-  if (!draft) return <Card>{t('common.loading')}</Card>
+  if (!draft) {
+    return (
+      <Card title={t('settings.model.title')} icon={Cpu}>
+        <Skeleton count={1} />
+      </Card>
+    )
+  }
   const setModel = (patch: Partial<ConfigView['model']>) => setDraft({ ...draft, model: { ...draft.model, ...patch } })
   const setOcr = (patch: Partial<ConfigView['ocr']>) => setDraft({ ...draft, ocr: { ...draft.ocr, ...patch } })
+  const changed = JSON.stringify(draft) !== JSON.stringify(config.data)
   return (
-    <Card>
-      <h2>{t('settings.model.title')}</h2>
-      <div className="grid2">
-        <Field label={t('settings.model.id')}>
-          <input list="model-ids" value={draft.model.id} onChange={(e) => setModel({ id: e.target.value })} />
-          <datalist id="model-ids">
-            {MODELS.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </Field>
-        <Field label={t('settings.ocr.adapter')}>
-          <select value={draft.ocr.adapter} onChange={(e) => setOcr({ adapter: e.target.value as ConfigView['ocr']['adapter'] })}>
-            <option value="none">{t('common.none')}</option>
-            <option value="deepseek">DeepSeek OCR API</option>
-            <option value="command">{t('settings.ocr.command')}</option>
-          </select>
-        </Field>
+    <Card title={t('settings.model.title')} icon={Cpu} description={t('settings.model.help')}>
+      <div className="stack">
+        <div className="grid2">
+          <Field label={t('settings.model.id')}>
+            <input list="model-ids" value={draft.model.id} onChange={(e) => setModel({ id: e.target.value })} />
+            <datalist id="model-ids">
+              {MODELS.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label={t('settings.ocr.adapter')}>
+            <select value={draft.ocr.adapter} onChange={(e) => setOcr({ adapter: e.target.value as ConfigView['ocr']['adapter'] })}>
+              <option value="none">{t('common.none')}</option>
+              <option value="deepseek">DeepSeek OCR API</option>
+              <option value="command">{t('settings.ocr.command')}</option>
+            </select>
+          </Field>
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={draft.model.vision} onChange={(e) => setModel({ vision: e.target.checked })} />
+          {t('settings.model.vision')}
+        </label>
+        <ErrorBox error={save.error} />
+        <div className="actions">
+          <Button kind="primary" onClick={() => save.mutate(draft)} disabled={save.isPending || !changed}>
+            {t('common.save')}
+          </Button>
+        </div>
       </div>
-      <label className="check">
-        <input type="checkbox" checked={draft.model.vision} onChange={(e) => setModel({ vision: e.target.checked })} />
-        {t('settings.model.vision')}
-      </label>
-      <p className="muted small">{t('settings.model.help')}</p>
-      <ErrorBox error={save.error} />
-      <div className="actions">
-        <Button kind="primary" onClick={() => save.mutate(draft)} disabled={save.isPending}>
-          {t('common.save')}
-        </Button>
-      </div>
+    </Card>
+  )
+}
+
+function HealthCard() {
+  const t = useT()
+  const health = useQuery({ queryKey: ['health'], queryFn: () => api<HealthResponse>('GET', '/api/health') })
+  const tools = health.data?.tools ?? []
+  const allOk = tools.length > 0 && tools.every((x) => x.ok || x.optional)
+  return (
+    <Card
+      title={t('settings.health')}
+      icon={Wrench}
+      actions={allOk ? <Pill tone="ok">{t('settings.health.ok')}</Pill> : null}
+    >
+      {health.isLoading ? <Skeleton count={2} /> : null}
+      <ErrorBox error={health.error} />
+      <ul className="tool-list">
+        {tools.map((tool) => (
+          <li key={tool.name}>
+            {tool.ok ? (
+              <CircleCheck size={17} className="ok-text" aria-hidden />
+            ) : tool.optional ? (
+              <TriangleAlert size={17} className="warn-text" aria-hidden />
+            ) : (
+              <CircleX size={17} className="bad-text" aria-hidden />
+            )}
+            <code>{tool.name}</code>
+            <div style={{ minWidth: 0 }}>
+              <span className="muted small">{tool.version ?? t('settings.health.missingVersion')}</span>
+              {tool.optional && !tool.ok ? (
+                <>
+                  {' '}
+                  <Pill plain>{t('settings.health.optional')}</Pill>
+                </>
+              ) : null}
+              {tool.hint ? <div className={`small ${tool.ok ? 'muted' : 'warn-text'}`}>{tool.hint}</div> : null}
+            </div>
+          </li>
+        ))}
+      </ul>
     </Card>
   )
 }
 
 export function SettingsPage() {
   const t = useT()
-  const health = useQuery({ queryKey: ['health'], queryFn: () => api<HealthResponse>('GET', '/api/health') })
   return (
-    <div className="page">
-      <h1>{t('nav.settings')}</h1>
+    <div className="page" style={{ maxWidth: 920 }}>
+      <PageHeader title={t('nav.settings')} subtitle={t('settings.subtitle')} />
       <ApiKeyCard />
       <ModelCard />
-      <Card>
-        <h2>{t('settings.health')}</h2>
-        <ul className="plain">
-          {(health.data?.tools ?? []).map((tool) => (
-            <li key={tool.name}>
-              {tool.ok ? '✓' : tool.optional ? '⚠' : '✗'} <code>{tool.name}</code> <span className="muted small">{tool.version ?? ''}</span>
-              {tool.hint ? <div className="small warn-text">{tool.hint}</div> : null}
-            </li>
-          ))}
-        </ul>
-      </Card>
+      <HealthCard />
     </div>
   )
 }

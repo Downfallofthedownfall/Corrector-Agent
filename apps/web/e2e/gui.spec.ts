@@ -18,15 +18,15 @@ test('grades, reviews and publishes a job through the GUI', async ({ page }) => 
   await page.getByTestId('wizard-next').click()
 
   const browser = page.getByTestId('file-browser')
-  await browser.getByRole('button', { name: '📁 anna' }).click()
-  await browser.getByRole('button', { name: '📁 Physik' }).click()
+  await browser.getByRole('button', { name: 'anna', exact: true }).click()
+  await browser.getByRole('button', { name: 'Physik', exact: true }).click()
   await page.getByTestId('pick-submission-Physik W45.pdf').click()
-  await browser.getByRole('button', { name: '..' }).click()
-  await browser.getByRole('button', { name: '..' }).click()
-  await browser.getByRole('button', { name: '📁 Ubungen' }).click()
-  await browser.getByRole('button', { name: '📁 Physik' }).click()
+  await expect(page.getByTestId('selected-submission')).toContainText('anna/Physik/Physik W45.pdf')
+  await page.getByTestId('crumb-root').click()
+  await browser.getByRole('button', { name: 'Ubungen', exact: true }).click()
+  await browser.getByRole('button', { name: 'Physik', exact: true }).click()
   await page.getByTestId('pick-assignment-Blatt03.pdf').click()
-  await expect(page.getByText('Assignment: Ubungen/Physik/Blatt03.pdf')).toBeVisible()
+  await expect(page.getByTestId('selected-assignment')).toContainText('Ubungen/Physik/Blatt03.pdf')
   await page.getByTestId('wizard-next').click() // prior review
   await page.getByTestId('wizard-next').click() // subject & language
   await page.getByTestId('pack-select').selectOption('physics')
@@ -52,7 +52,7 @@ test('grades, reviews and publishes a job through the GUI', async ({ page }) => 
   await page.getByTestId('edit-title').fill('Kraft um Faktor 10 falsch')
   await page.getByTestId('edit-f-001').click()
   await page.getByTestId('report-save').click()
-  await expect(page.getByText('Saved')).toBeVisible()
+  await expect(page.getByTestId('save-state')).toHaveText('Saved')
 
   // 4. Publish plan → confirm → result link.
   await page.getByTestId('to-publish').click()

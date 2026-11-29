@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart TB
-  subgraph Browser
+  subgraph Browser["浏览器 / apps/desktop（Electron 窗口）"]
     WEB[apps/web<br/>React GUI]
   end
   subgraph Node["apps/server（BFF）"]
@@ -39,6 +39,7 @@ flowchart TB
 | 组件 | 职责 | 不做什么 |
 |---|---|---|
 | `apps/web` | 建任务、实时进度、页面查看、报告编辑、发布确认 | 不直接调 GitHub，不接触 token |
+| `apps/desktop` | Electron 外壳：以 Node 模式（`ELECTRON_RUN_AS_NODE`）启动 `apps/server`，窗口加载它提供的 GUI；打包安装程序 | 渲染进程无 Node 权限，不经 preload 暴露任何 API；不直接碰 `dsh` |
 | `apps/server` | 任务生命周期、仓库缓存、驱动 `dsh`、转发审批和提问、执行发布 | 不做批改判断（那是模型的事） |
 | `packages/dsh-plugin` | 批改阶段 1–7 用到的 `corrector_*` 工具和系统提示词 | **不含任何发布工具** |
 | `packages/core` | 类型和 zod schema、报告渲染（Markdown，i18n）、校验、路径规则 | 不依赖 `dsh`，不依赖 Node 专有 API（Web 也要用） |

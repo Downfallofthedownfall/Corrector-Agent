@@ -43,17 +43,29 @@ defaults: { reportLang: de, summaryLang: zh }
 concurrency: 4                      # 并行渲染页数
 ```
 
+## 桌面版（Windows）
+
+`Corrector-Setup-<版本>.exe` 是 Electron 桌面应用的安装程序（按用户安装，可选目录，建开始菜单和桌面快捷方式）。应用窗口里就是完整 GUI：后台服务由同一个 `Corrector.exe` 以 Node 模式启动，只监听 `127.0.0.1` 的随机端口，关窗即停止；渲染进程没有 Node 权限，外部链接（issue、PR）在默认浏览器打开。服务日志在 `%APPDATA%\Corrector\logs\server.log`（菜单「Help → Open server log」）。
+
+首次使用：在「设置」里填 DeepSeek API key；没有 Poppler 时关闭「模型直接看页面图像」并选 DeepSeek OCR；要发到 issue / PR 还需要装 GitHub CLI 并 `gh auth login`。
+
+```sh
+pnpm desktop                   # 开发：构建主进程并启动 Electron（先 pnpm build）
+pnpm release:desktop [--dir]   # 安装程序 → release/desktop/；--dir 只生成 win-unpacked
+```
+
 ## Windows 便携版
 
-[Releases](https://github.com/Downfallofthedownfall/Corrector-Agent/releases) 里的 `Corrector-<版本>-win-x64.zip` 解压即用，自带 Node.js 运行时，不需要另装 Node 或 pnpm：双击 `Corrector.exe`，浏览器会打开 GUI；保持控制台窗口开着，关掉即停止。`Corrector.exe doctor`、`Corrector.exe run …` 等命令行用法同上。在「设置」里填 DeepSeek API key；没有 Poppler 时关闭「模型直接看页面图像」并选 DeepSeek OCR。
+[Releases](https://github.com/Downfallofthedownfall/Corrector-Agent/releases) 里的 `Corrector-<版本>-win-x64.zip` 解压即用，自带 Node.js 运行时，不需要另装 Node 或 pnpm：双击 `Corrector.exe`，浏览器会打开 GUI；保持控制台窗口开着，关掉即停止。`Corrector.exe doctor`、`Corrector.exe run …` 等命令行用法同上。
 
-自己构建（需在 Windows 上）：`pnpm release:win`，输出到 `release/`。为减小体积默认去掉了 dsh 自带的 LibreOffice 组件（批改用不到；`--keep-office` 可保留）。
+自己构建（需在 Windows 上）：`pnpm release:win`，输出到 `release/`。两种构建默认都去掉了 dsh 自带的 LibreOffice 组件（批改用不到；`--keep-office` 可保留）。
 
 ## 开发
 
 ```sh
 pnpm lint && pnpm typecheck && pnpm test     # 单元与集成测试
 PW_CHANNEL=msedge pnpm e2e                   # GUI 端到端（Playwright；CI 用 chromium）
+pnpm --filter @corrector/desktop e2e         # 桌面版冒烟测试；CORRECTOR_DESKTOP_EXE=<Corrector.exe> 测打包结果
 pnpm dev:web                                 # Vite 开发服务器，配合 `pnpm corrector serve --fake-harness`
 pnpm fixtures:build                          # 由源文件重新生成合成样例 PDF
 pnpm eval [--fixture id] [--model id]        # 用真实模型跑回归评估，输出 Markdown 对比表
@@ -70,7 +82,8 @@ CORRECTOR_E2E_REPO=<owner>/<sandbox> pnpm vitest run packages/feedback   # 真�
 | `packages/dsh-plugin` | `corrector_*` 工具、系统提示词、策略钩子（拒绝一切 GitHub 写操作）、DeepSeek OCR 适配 |
 | `packages/feedback` | gui / issue / pr 三种反馈：先生成计划再执行、`planHash` 校验、幂等、拆分、撤回 |
 | `apps/server` | 配置、Job Store、仓库缓存与 worktree、intake、harness driver、REST + WebSocket API、CLI、评估 |
-| `apps/web` | React GUI：任务列表、新建向导、运行视图、报告审阅、发布确认 |
+| `apps/web` | React GUI：任务列表、新建向导、运行视图、报告审阅、发布确认；浅色/深色主题 |
+| `apps/desktop` | Electron 外壳：启动本地服务、单实例窗口、electron-builder 安装包 |
 | `fixtures/synthetic` | 合成样例（无个人数据）：源文件、生成的 PDF、预埋问题清单 |
 
 ## 文档索引

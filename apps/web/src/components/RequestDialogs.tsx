@@ -1,3 +1,4 @@
+import { MessageCircleQuestion, ShieldAlert } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../api/client.ts'
 import type { OpenRequest } from '../api/events.ts'
@@ -18,8 +19,10 @@ export function ApprovalDialog({ jobId, request }: { jobId: string; request: Ope
     }
   }
   return (
-    <Dialog title={t('run.approval.title')} testId="approval-dialog" onClose={() => void answer('rejected')}>
-      <p>{t('run.approval.tool', { tool: request.tool ?? '?' })}</p>
+    <Dialog title={t('run.approval.title')} icon={ShieldAlert} testId="approval-dialog" onClose={() => void answer('rejected')}>
+      <p>
+        <code className="task-tag">{request.tool ?? '?'}</code>
+      </p>
       {request.reason ? <pre className="code">{request.reason}</pre> : null}
       <ErrorBox error={error} />
       <div className="actions">
@@ -62,7 +65,7 @@ export function QuestionDialog({ jobId, request }: { jobId: string; request: Ope
     }
   }
   return (
-    <Dialog title={t('run.question.title')} testId="question-dialog" onClose={() => void send(true)}>
+    <Dialog title={t('run.question.title')} icon={MessageCircleQuestion} testId="question-dialog" onClose={() => void send(true)}>
       {questions.map((q) => (
         <fieldset key={q.id} className="question">
           <legend>{q.header ?? q.question ?? q.id}</legend>

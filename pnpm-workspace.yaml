@@ -8,3 +8,10 @@ allowBuilds:
   koffi: true
   node-pty: true
   protobufjs: false
+  # Downloads the Electron binary for the desktop app.
+  electron: true
+  esbuild: true
+  electron-winstaller: false
+
+minimumReleaseAgeExclude:
+  - lucide-react@1.84.0

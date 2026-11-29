@@ -1,6 +1,7 @@
 import type { FeedbackTarget } from '@corrector/core'
+import { GitPullRequest, GitPullRequestArrow, type LucideIcon, MessageSquare, MessageSquarePlus, Monitor } from 'lucide-react'
 import { useT } from '../i18n.ts'
-import { Field } from './ui.tsx'
+import { ChoiceCard, Field } from './ui.tsx'
 
 export type ModeKey = 'gui' | 'issueComment' | 'issueCreate' | 'prNew' | 'prReview'
 
@@ -26,6 +27,14 @@ export function defaultTarget(mode: ModeKey, previous?: FeedbackTarget): Feedbac
   }
 }
 
+const MODE_ICON: Record<ModeKey, LucideIcon> = {
+  gui: Monitor,
+  issueComment: MessageSquare,
+  issueCreate: MessageSquarePlus,
+  prNew: GitPullRequest,
+  prReview: GitPullRequestArrow,
+}
+
 const list = (v: string) =>
   v
     .split(',')
@@ -39,12 +48,18 @@ export function FeedbackTargetForm({ value, onChange, github }: { value: Feedbac
   const modes: ModeKey[] = github ? ['gui', 'issueComment', 'issueCreate', 'prNew', 'prReview'] : ['gui']
   return (
     <div className="stack">
-      <div className="segmented" role="radiogroup">
+      <div className="choices" role="radiogroup">
         {modes.map((m) => (
-          <label key={m} className={`segment ${m === mode ? 'active' : ''}`}>
-            <input type="radio" name="mode" checked={m === mode} onChange={() => onChange(defaultTarget(m))} data-testid={`mode-${m}`} />
-            {t(`mode.${m}`)}
-          </label>
+          <ChoiceCard
+            key={m}
+            name="feedback-mode"
+            checked={m === mode}
+            onChange={() => onChange(defaultTarget(m))}
+            icon={MODE_ICON[m]}
+            title={t(`mode.${m}`)}
+            description={t(`mode.${m}Desc`)}
+            testId={`mode-${m}`}
+          />
         ))}
       </div>
       {value.mode === 'issue' && value.action === 'comment' ? (

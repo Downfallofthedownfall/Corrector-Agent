@@ -6,7 +6,7 @@
 - Markdown 渲染：`react-markdown` + `remark-math` + `rehype-katex`
 - PDF 页面直接显示后端渲染好的 PNG，前端不需要 pdf.js；发现的位置用 bbox 叠加层标出
 - i18n：`de` / `zh` / `en`，UI 语言与 `summaryLang` 默认一致
-- 运行形态：先做本地 Web 应用（后端监听 `127.0.0.1`）。以后可以用 Tauri/Electron 打包成桌面版，后端作为 sidecar
+- 运行形态：本地 Web 应用（后端监听 `127.0.0.1`），另有 Electron 桌面版（`apps/desktop`）：同一个可执行文件以 Node 模式启动后端作为子进程（随机端口、会话 token 不变），窗口开启 `contextIsolation` + `sandbox`，不加载 preload，外部链接交给系统浏览器。dsh 的原生模块只支持特定 Electron 版本，升级 Electron 前先核对（目前锁定 44.11.5）
 
 ## 页面
 

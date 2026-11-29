@@ -1,0 +1,23 @@
+{
+  "name": "@corrector/desktop",
+  "productName": "Corrector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Corrector desktop app (Electron shell around the local Corrector server and GUI)",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "e2e": "node build.mjs && playwright test",
+    "package": "node scripts/package.mjs",
+    "icon": "node scripts/make-icon.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "electron": "44.11.5",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2"
+  },
+  "author": "Corrector-Agent contributors",
+  "license": "MIT"
+}

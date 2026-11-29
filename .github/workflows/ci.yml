@@ -36,3 +36,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @corrector/web exec playwright install --with-deps chromium
       - run: pnpm e2e
+
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Electron smoke test: the app starts the bundled server (scripted harness) and shows the GUI.
+      - run: pnpm --filter @corrector/desktop e2e

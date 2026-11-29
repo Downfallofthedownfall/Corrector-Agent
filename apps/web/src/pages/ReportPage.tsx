@@ -10,17 +10,32 @@ import {
   type Severity,
 } from '@corrector/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight, CircleCheck, Code, Copy, Eye, FileQuestion, MessageSquareQuote, Plus, Save, Trash2 } from 'lucide-react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client.ts'
 import type { JobDetail, ReportResponse } from '../api/types.ts'
 import { FindingCard } from '../components/FindingCard.tsx'
+import { JobHeader } from '../components/JobHeader.tsx'
 import { Markdown } from '../components/Markdown.tsx'
-import { Badge, Button, Card, ErrorBox, Field } from '../components/ui.tsx'
+import { Button, Card, EmptyState, ErrorBox, Field, Pill, Segmented, Skeleton } from '../components/ui.tsx'
 import { useT } from '../i18n.ts'
 import { href, navigate } from '../router.ts'
+import { toast } from '../state/ui.ts'
 
 function repartition(report: Report, all: Finding[]): Report {
   return { ...report, formal: all.filter((f) => f.severity === 'formal'), findings: all.filter((f) => f.severity !== 'formal') }
+}
+
+const SEV_COLOR: Record<Severity, string> = { error: 'var(--red)', notation: 'var(--yellow)', typo: 'var(--info)', formal: 'var(--warn)' }
+
+function SectionTitle({ color, children, count }: { color?: string; children: ReactNode; count?: number }) {
+  return (
+    <h2 className="section-title">
+      {color ? <span style={{ width: 10, height: 10, borderRadius: '50%', background: color, flex: 'none' }} aria-hidden /> : null}
+      {children}
+      {count !== undefined ? <span className="count">{count}</span> : null}
+    </h2>
+  )
 }
 
 function NewFindingForm({ onAdd }: { onAdd: (f: Omit<Finding, 'id' | 'version' | 'status' | 'origin'>) => void }) {
@@ -30,19 +45,21 @@ function NewFindingForm({ onAdd }: { onAdd: (f: Omit<Finding, 'id' | 'version' |
   const [title, setTitle] = useState('')
   const [detail, setDetail] = useState('')
   return (
-    <div className="stack new-finding">
+    <div className="stack">
       <div className="row">
         <Field label={t('report.task')}>
-          <input value={taskId} onChange={(e) => setTaskId(e.target.value)} />
+          <input value={taskId} onChange={(e) => setTaskId(e.target.value)} placeholder="2b" />
         </Field>
         <Field label={t('report.severity')}>
           <select value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>
             {(['error', 'notation', 'typo', 'formal'] as const).map((s) => (
-              <option key={s}>{s}</option>
+              <option key={s} value={s}>
+                {t(`sev.${s}`)}
+              </option>
             ))}
           </select>
         </Field>
-        <Field label="Title">
+        <Field label={t('report.titleLabel')}>
           <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} />
         </Field>
       </div>
@@ -51,6 +68,7 @@ function NewFindingForm({ onAdd }: { onAdd: (f: Omit<Finding, 'id' | 'version' |
       </Field>
       <div>
         <Button
+          icon={Plus}
           disabled={!title.trim()}
           onClick={() => {
             const category: Category = severity === 'formal' ? 'formal' : severity === 'typo' ? 'language' : severity === 'notation' ? 'notation' : 'result'
@@ -73,7 +91,7 @@ export function ReportPage({ id }: { id: string }) {
   const remote = useQuery({ queryKey: ['report', id], queryFn: () => api<ReportResponse>('GET', `/api/jobs/${id}/report`), retry: false })
   const [draft, setDraft] = useState<Report | null>(null)
   const [dirty, setDirty] = useState(false)
-  const [raw, setRaw] = useState(false)
+  const [view, setView] = useState<'rendered' | 'markdown'>('rendered')
   useEffect(() => {
     if (remote.data && !dirty) setDraft(remote.data.report)
   }, [remote.data, dirty])
@@ -82,6 +100,7 @@ export function ReportPage({ id }: { id: string }) {
     onSuccess: (data) => {
       setDirty(false)
       qc.setQueryData(['report', id], data)
+      toast('ok', t('report.savedToast'))
     },
   })
 
@@ -91,18 +110,33 @@ export function ReportPage({ id }: { id: string }) {
     () => (draft && job ? renderReport(draft, { mode: job.input.feedback.mode, options: job.input.options }) : null),
     [draft, job],
   )
+
   if (remote.error) {
     return (
       <div className="page">
-        <h1>{t('nav.jobs')}</h1>
-        <Card>
-          <p className="muted">{t('report.none')}</p>
-          <a href={href({ name: 'run', id })}>{t('common.back')}</a>
-        </Card>
+        <JobHeader id={id} job={job} current="report" status={job?.status} />
+        <div className="card">
+          <EmptyState
+            icon={FileQuestion}
+            title={t('report.none')}
+            action={
+              <a className="btn" href={href({ name: 'run', id })}>
+                {t('nav.run')}
+              </a>
+            }
+          />
+        </div>
       </div>
     )
   }
-  if (!draft || !job || !preview || !options) return <p className="page muted">{t('common.loading')}</p>
+  if (!draft || !job || !preview || !options) {
+    return (
+      <div className="page">
+        <JobHeader id={id} job={job} current="report" status={job?.status} />
+        <Skeleton count={4} />
+      </div>
+    )
+  }
 
   const update = (next: Report) => {
     setDraft(next)
@@ -115,69 +149,97 @@ export function ReportPage({ id }: { id: string }) {
   const group = (sev: Severity) => all.filter((f) => f.severity === sev)
   const items = publishableItems(draft, options)
   const hidden = items.omitted.rejected + items.omitted.lowConfidence + items.omitted.typos
+  const cards = (sev: Severity) => group(sev).map((f) => <FindingCard key={f.id} jobId={id} finding={f} onChange={(p) => changeFinding(f.id, p)} />)
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <h1>{draft.header.title ?? draft.header.submissionPath}</h1>
-          <p className="muted">
-            {draft.header.assignmentLabel} · {dirty ? <Badge tone="warn">{t('report.unsaved')}</Badge> : remote.data?.edited ? <Badge tone="ok">{t('report.saved')}</Badge> : null}
-          </p>
-        </div>
-        <div className="actions">
-          <Button kind="secondary" onClick={() => save.mutate(draft)} disabled={!dirty || save.isPending} testId="report-save">
-            {t('common.save')}
-          </Button>
-          <Button
-            kind="primary"
-            disabled={dirty}
-            onClick={() => navigate({ name: 'publish', id })}
-            testId="to-publish"
-          >
-            {t('report.toPublish')}
-          </Button>
-        </div>
-      </div>
+      <JobHeader
+        id={id}
+        job={job}
+        current="report"
+        status={job.status}
+        subtitle={
+          <>
+            {draft.header.assignmentLabel ? <span className="muted small">{draft.header.assignmentLabel}</span> : null}
+            {dirty ? (
+              <Pill tone="warn" testId="save-state">
+                {t('report.unsaved')}
+              </Pill>
+            ) : remote.data?.edited ? (
+              <Pill tone="ok" testId="save-state">
+                {t('report.saved')}
+              </Pill>
+            ) : null}
+          </>
+        }
+        actions={
+          <>
+            <Button icon={Save} onClick={() => save.mutate(draft)} disabled={!dirty || save.isPending} testId="report-save">
+              {t('common.save')}
+            </Button>
+            <Button kind="primary" disabled={dirty} onClick={() => navigate({ name: 'publish', id })} testId="to-publish">
+              {t('report.toPublish')}
+              <ArrowRight size={16} aria-hidden />
+            </Button>
+          </>
+        }
+      />
       <ErrorBox error={save.error} />
+      <div className="toolbar">
+        <Pill tone="bad" plain>
+          {group('error').filter((f) => f.status !== 'rejected').length} {t('report.stat.errors')}
+        </Pill>
+        <Pill tone="warn" plain>
+          {group('notation').filter((f) => f.status !== 'rejected').length} {t('report.stat.notation')}
+        </Pill>
+        <Pill tone="ok" plain>
+          {draft.verified.length} {t('report.stat.verified')}
+        </Pill>
+        {hidden > 0 ? (
+          <Pill plain>
+            {hidden} {t('report.stat.hidden')}
+          </Pill>
+        ) : null}
+      </div>
       <div className="report-grid">
-        <div className="stack">
+        <div>
           <Card testId="summary">
             <Markdown>{renderSummaryMarkdown(draft, { options })}</Markdown>
           </Card>
 
           {group('formal').length > 0 ? (
-            <Card>
-              <h2>⚠️ {t('report.formal')}</h2>
-              {group('formal').map((f) => (
-                <FindingCard key={f.id} jobId={id} finding={f} onChange={(p) => changeFinding(f.id, p)} />
-              ))}
-            </Card>
+            <section className="card">
+              <SectionTitle color={SEV_COLOR.formal} count={group('formal').length}>
+                {t('report.formal')}
+              </SectionTitle>
+              {cards('formal')}
+            </section>
           ) : null}
 
           {draft.priorComments.length > 0 ? (
-            <Card>
-              <h2>{t('report.prior')}</h2>
+            <section className="card">
+              <SectionTitle count={draft.priorComments.length}>
+                <MessageSquareQuote size={17} aria-hidden /> {t('report.prior')}
+              </SectionTitle>
               {draft.priorComments.map((c) => {
                 const a = draft.assessments.find((x) => x.priorCommentId === c.id)
                 return (
-                  <article key={c.id} className={`finding finding-${a?.status ?? 'proposed'}`}>
+                  <article key={c.id} className={`prior finding-${a?.status ?? 'proposed'}`}>
                     <blockquote>
-                      {c.taskId ? <strong>{c.taskId}) </strong> : null}
-                      {c.quote}
+                      {c.taskId ? <span className="task-tag">{c.taskId}</span> : null} {c.quote}
                     </blockquote>
                     {a ? (
                       <div className="stack">
-                        <div className="row">
-                          <select value={a.verdict} onChange={(e) => changeAssessment(a.id, { verdict: e.target.value as Assessment['verdict'], status: 'edited' })}>
-                            {(['agree', 'disagree', 'partially'] as const).map((v) => (
-                              <option key={v} value={v}>
-                                {t(`report.verdict.${v}`)}
-                              </option>
-                            ))}
-                          </select>
-                          <Badge>{a.confidence}</Badge>
-                          <Button kind="ghost" onClick={() => changeAssessment(a.id, { status: a.status === 'rejected' ? 'proposed' : 'rejected' })}>
+                        <div className="row center">
+                          <Segmented<Assessment['verdict']>
+                            label={t('report.prior')}
+                            value={a.verdict}
+                            onChange={(v) => changeAssessment(a.id, { verdict: v, status: 'edited' })}
+                            options={(['agree', 'partially', 'disagree'] as const).map((v) => ({ value: v, label: t(`report.verdict.${v}`) }))}
+                          />
+                          <Pill tone={a.confidence === 'high' ? 'ok' : a.confidence === 'medium' ? 'info' : 'warn'}>{t(`conf.${a.confidence}`)}</Pill>
+                          <span className="spacer" />
+                          <Button kind="ghost" size="sm" onClick={() => changeAssessment(a.id, { status: a.status === 'rejected' ? 'proposed' : 'rejected' })}>
                             {t('report.reject')}
                           </Button>
                         </div>
@@ -190,40 +252,50 @@ export function ReportPage({ id }: { id: string }) {
                   </article>
                 )
               })}
-            </Card>
+            </section>
           ) : null}
 
-          <Card>
-            <h2>{t('report.errors')}</h2>
-            {group('error').map((f) => (
-              <FindingCard key={f.id} jobId={id} finding={f} onChange={(p) => changeFinding(f.id, p)} />
-            ))}
-          </Card>
-          <Card>
-            <h2>{t('report.notation')}</h2>
-            {group('notation').map((f) => (
-              <FindingCard key={f.id} jobId={id} finding={f} onChange={(p) => changeFinding(f.id, p)} />
-            ))}
-            {group('typo').length > 0 ? <h3>{t('report.typos')}</h3> : null}
-            {group('typo').map((f) => (
-              <FindingCard key={f.id} jobId={id} finding={f} onChange={(p) => changeFinding(f.id, p)} />
-            ))}
-          </Card>
-          <Card>
-            <h2>{t('report.verified')}</h2>
+          <section className="card">
+            <SectionTitle color={SEV_COLOR.error} count={group('error').length}>
+              {t('report.errors')}
+            </SectionTitle>
+            {group('error').length === 0 ? <p className="muted small">{t('report.empty')}</p> : cards('error')}
+          </section>
+          <section className="card">
+            <SectionTitle color={SEV_COLOR.notation} count={group('notation').length}>
+              {t('report.notation')}
+            </SectionTitle>
+            {group('notation').length === 0 ? <p className="muted small">{t('report.empty')}</p> : cards('notation')}
+            {group('typo').length > 0 ? (
+              <>
+                <SectionTitle color={SEV_COLOR.typo} count={group('typo').length}>
+                  {t('report.typos')}
+                </SectionTitle>
+                {cards('typo')}
+              </>
+            ) : null}
+          </section>
+          <section className="card">
+            <SectionTitle count={draft.verified.length}>
+              <CircleCheck size={17} className="ok-text" aria-hidden /> {t('report.verified')}
+            </SectionTitle>
+            {draft.verified.length === 0 ? <p className="muted small">{t('report.empty')}</p> : null}
             <ul className="plain">
               {draft.verified.map((v, i) => (
                 <li key={`${v.taskId}-${i}`} className="verified-row">
-                  <Markdown>{`${v.statement} ✓`}</Markdown>
-                  <Button kind="ghost" onClick={() => update({ ...draft, verified: draft.verified.filter((_, j) => j !== i) })}>
-                    {t('common.delete')}
-                  </Button>
+                  <Markdown>{v.statement}</Markdown>
+                  <Button
+                    kind="ghost"
+                    size="sm"
+                    icon={Trash2}
+                    ariaLabel={t('common.delete')}
+                    onClick={() => update({ ...draft, verified: draft.verified.filter((_, j) => j !== i) })}
+                  />
                 </li>
               ))}
             </ul>
-          </Card>
-          <Card>
-            <h2>{t('report.add')}</h2>
+          </section>
+          <Card title={t('report.add')} icon={Plus}>
             <NewFindingForm
               onAdd={(f) =>
                 update(repartition(draft, [...all, { version: 1, id: nextId('finding', all.map((x) => x.id)), status: 'accepted', origin: 'user', ...f }]))
@@ -231,15 +303,39 @@ export function ReportPage({ id }: { id: string }) {
             />
           </Card>
         </div>
-        <Card className="report-preview">
-          <div className="page-head">
-            <h2>{t('report.preview')}</h2>
-            <label className="check small">
-              <input type="checkbox" checked={raw} onChange={(e) => setRaw(e.target.checked)} /> Markdown
-            </label>
-          </div>
+        <Card
+          className="report-preview"
+          title={t('report.preview')}
+          icon={Eye}
+          actions={
+            <>
+              <Segmented<'rendered' | 'markdown'>
+                label={t('report.preview')}
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: 'rendered', label: t('report.rendered'), icon: Eye },
+                  { value: 'markdown', label: t('report.markdown'), icon: Code, testId: 'view-markdown' },
+                ]}
+              />
+              <Button
+                kind="ghost"
+                size="sm"
+                icon={Copy}
+                ariaLabel={t('report.copy')}
+                onClick={() => void navigator.clipboard.writeText(preview.markdown).then(() => toast('ok', t('common.copied')))}
+              />
+            </>
+          }
+        >
           {hidden > 0 ? <p className="muted small">{t('report.filtered', { n: hidden })}</p> : null}
-          {raw ? <pre className="code" data-testid="preview-raw">{preview.markdown}</pre> : <Markdown>{preview.markdown}</Markdown>}
+          {view === 'markdown' ? (
+            <pre className="code" data-testid="preview-raw" style={{ maxHeight: 'none' }}>
+              {preview.markdown}
+            </pre>
+          ) : (
+            <Markdown>{preview.markdown}</Markdown>
+          )}
         </Card>
       </div>
     </div>
