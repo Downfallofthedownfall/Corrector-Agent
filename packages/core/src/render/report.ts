@@ -180,9 +180,11 @@ function buildUnits(report: Report, filtered: PublishableItems, options: JobOpti
   const PARA = '\n\n'
   const units: ReportUnit[] = []
 
+  // Only claim recomputation when something was actually recomputed.
+  const recomputed = report.verified.length > 0 || [...report.formal, ...report.findings].some((f) => (f.verificationIds ?? []).length > 0)
   const intro = report.header.dueAt
-    ? t(lang, 'intro', { due: formatDue(report.header.dueAt, lang) })
-    : t(lang, 'introNoDue')
+    ? t(lang, recomputed ? 'intro' : 'introPlain', { due: formatDue(report.header.dueAt, lang) })
+    : t(lang, recomputed ? 'introNoDue' : 'introPlainNoDue')
   let head = intro
   if (filtered.formal.length > 0) {
     head += `${PARA}### ⚠️ ${t(lang, 'formal.heading')}\n${filtered.formal.map((f) => renderBullet(lang, f)).join('\n')}`

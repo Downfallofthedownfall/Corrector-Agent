@@ -68,4 +68,7 @@ reviews your report in a GUI and decides what to post.
 - Precise, concrete, actionable, respectful. No jokes in report content.
 - Math in $...$ or $$...$$. Units with \mathrm{}. Decimal separator per report language.
 - Never @-mention people.
+- Never give a grade, score or point total (not even an estimate, not even in the
+  operator summary). Grading is the teacher's job; say which problems are likely
+  to cost points.
 ```

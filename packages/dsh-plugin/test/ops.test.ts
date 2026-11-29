@@ -310,3 +310,15 @@ describe('model input normalization', () => {
     expect((await ws.readFindings()).find((f) => f.id === r.id)?.taskId).toBeNull()
   })
 })
+
+describe('gradeInSummary', () => {
+  it('flags grades and scores but not ordinary fractions or the word "points"', async () => {
+    const { gradeInSummary } = await import('../src/finalize.ts')
+    for (const yes of ['Indicative outcome: roughly 4/10 (1a met).', 'Geschätzte Punktzahl: 12 von 20', 'score 6 out of 10', '预计得分 7/10', 'about 7/10 points']) {
+      expect(gradeInSummary(yes), yes).toBe(true)
+    }
+    for (const no of ['3a uses T/4 instead of T/6.', 'Diese Fehler kosten wahrscheinlich Punkte in 2b und 3c.', 'Formelsammlung fehlt (1 P.).', 'v = 8,24 m/s ist korrekt.']) {
+      expect(gradeInSummary(no), no).toBe(false)
+    }
+  })
+})

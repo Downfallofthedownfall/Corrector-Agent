@@ -21,6 +21,16 @@ export interface FinalizeHeader {
   dueAt?: string | undefined
 }
 
+/**
+ * A grade or score in the summary ("roughly 4/10", "Note 2,3", "得分 7/10").
+ * Narrow on purpose: fractions like T/4 alone do not count.
+ */
+export function gradeInSummary(text: string): boolean {
+  const word = String.raw`(?:grade|score|outcome|mark|points?|punkte|punktzahl|note|bewertung|分数|得分|评分|成绩)`
+  const fraction = String.raw`\d+(?:[.,]\d+)?\s*(?:\/|von|out of|of)\s*\d+`
+  return new RegExp(`${word}[^\\n]{0,30}?${fraction}|${fraction}\\s*(?:points?|punkte|p\\.|分)`, 'iu').test(text)
+}
+
 export type FinalizeResult =
   | { ok: true; reportPath: string; markdownPath: string; warnings: string[] }
   | { ok: false; problems: string[]; warnings: string[] }
@@ -108,6 +118,10 @@ export async function finalizeReport(
           '(recompute with corrector_compute and record correct results with corrector_add_verified)',
       )
     }
+  }
+
+  if (gradeInSummary(summaryMarkdown)) {
+    problems.push('the operator summary contains a grade or score; remove it (Corrector never grades, it only flags problems likely to cost points)')
   }
 
   const summaryLangGuess = detectLang(summaryMarkdown)

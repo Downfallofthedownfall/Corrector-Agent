@@ -17,6 +17,16 @@ const dict = {
     zh: '我检查了整份提交并重算了所有数值。',
     en: 'I reviewed the entire submission and recomputed every numeric result.',
   },
+  introPlain: {
+    de: 'Ich habe die ganze Abgabe durchgesehen. Abgabe ist **{due}**.',
+    zh: '我检查了整份提交。截止时间：**{due}**。',
+    en: 'I reviewed the entire submission. Due: **{due}**.',
+  },
+  introPlainNoDue: {
+    de: 'Ich habe die ganze Abgabe durchgesehen.',
+    zh: '我检查了整份提交。',
+    en: 'I reviewed the entire submission.',
+  },
   'formal.heading': { de: 'Formales', zh: '形式问题', en: 'Formal issues' },
   'prior.heading': {
     de: 'Anmerkungen zu den bisherigen Kommentaren',

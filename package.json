@@ -1,6 +1,7 @@
 {
   "name": "corrector-agent",
   "private": true,
+  "version": "0.1.0",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "engines": {
@@ -16,7 +17,8 @@
     "e2e": "pnpm --filter @corrector/web e2e",
     "dev:web": "pnpm --filter @corrector/web dev",
     "fixtures:build": "node apps/web/scripts/build-fixtures.mjs",
-    "eval": "node --conditions=@corrector/source apps/server/src/eval/main.ts"
+    "eval": "node --conditions=@corrector/source apps/server/src/eval/main.ts",
+    "release:win": "node scripts/release-win.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

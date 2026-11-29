@@ -161,3 +161,14 @@ describe('renderReport — splitting long reports', () => {
     for (const part of r.parts) expect(part.length).toBeLessThanOrEqual(10_000)
   })
 })
+
+describe('intro', () => {
+  it('only claims recomputation when something was recomputed', () => {
+    const r = loadReport('en')
+    expect(renderReportMarkdown(r, { mode: 'gui' })).toContain('recomputed every numeric result')
+    const plain = { ...r, verified: [], formal: r.formal.map((f) => ({ ...f, verificationIds: [] })), findings: r.findings.map((f) => ({ ...f, verificationIds: [] })) }
+    const md = renderReportMarkdown(plain, { mode: 'gui' })
+    expect(md).toContain('I reviewed the entire submission. Due:')
+    expect(md).not.toContain('recomputed')
+  })
+})

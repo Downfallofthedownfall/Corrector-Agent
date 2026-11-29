@@ -26,3 +26,6 @@ playwright-report/
 # Python bytecode (fixtures and compute scripts run python)
 __pycache__/
 *.pyc
+
+# release builds
+release/

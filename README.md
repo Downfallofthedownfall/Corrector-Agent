@@ -43,6 +43,12 @@ defaults: { reportLang: de, summaryLang: zh }
 concurrency: 4                      # 并行渲染页数
 ```
 
+## Windows 便携版
+
+[Releases](https://github.com/Downfallofthedownfall/Corrector-Agent/releases) 里的 `Corrector-<版本>-win-x64.zip` 解压即用，自带 Node.js 运行时，不需要另装 Node 或 pnpm：双击 `Corrector.exe`，浏览器会打开 GUI；保持控制台窗口开着，关掉即停止。`Corrector.exe doctor`、`Corrector.exe run …` 等命令行用法同上。在「设置」里填 DeepSeek API key；没有 Poppler 时关闭「模型直接看页面图像」并选 DeepSeek OCR。
+
+自己构建（需在 Windows 上）：`pnpm release:win`，输出到 `release/`。为减小体积默认去掉了 dsh 自带的 LibreOffice 组件（批改用不到；`--keep-office` 可保留）。
+
 ## 开发
 
 ```sh
