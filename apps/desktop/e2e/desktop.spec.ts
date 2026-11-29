@@ -21,9 +21,9 @@ test('opens the Corrector GUI in an Electron window', async () => {
   await expect(window.getByTestId('new-job')).toBeVisible()
   // The renderer has no Node access.
   expect(await window.evaluate(() => typeof (globalThis as { require?: unknown }).require)).toBe('undefined')
-  // The bundled server answers health checks, dsh included.
+  // The bundled server answers health checks, dsh included (slow on a cold CI runner: it starts gh, git, python, dsh).
   await window.getByTestId('nav-settings').click()
-  await expect(window.getByText('dsh', { exact: true })).toBeVisible()
+  await expect(window.getByText('dsh', { exact: true })).toBeVisible({ timeout: 60_000 })
   await window.screenshot({ path: join(home, 'desktop.png') })
   console.log(`screenshot: ${join(home, 'desktop.png')}`)
   await app.close()
