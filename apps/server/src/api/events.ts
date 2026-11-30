@@ -11,6 +11,24 @@ import type { JobStore } from '../jobs/store.ts'
 
 type Listener = (event: ServerEvent) => void
 
+/**
+ * Events of an events.jsonl file. Lines that do not parse are skipped: a process killed
+ * while appending leaves a torn last line, which must not break the whole stream.
+ */
+function parseEvents(text: string): ServerEvent[] {
+  const events: ServerEvent[] = []
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue
+    try {
+      const event = JSON.parse(line) as ServerEvent
+      if (typeof event?.seq === 'number') events.push(event)
+    } catch {
+      // Torn line: skipped.
+    }
+  }
+  return events
+}
+
 interface Channel {
   seq: number
   listeners: Set<Listener>
@@ -37,12 +55,12 @@ export class EventHub {
       const created: Channel = { seq: 0, listeners: new Set(), ready: Promise.resolve(), tail: Promise.resolve() }
       created.ready = (async () => {
         const file = this.file(jobId)
-        if (existsSync(file)) {
-          const lines = (await readFile(file, 'utf8')).split('\n').filter(Boolean)
-          const last = lines.at(-1)
-          if (last) created.seq = (JSON.parse(last) as ServerEvent).seq
-        }
-      })()
+        if (!existsSync(file)) return
+        const text = await readFile(file, 'utf8')
+        created.seq = Math.max(0, ...parseEvents(text).map((e) => e.seq))
+        // Terminate a torn last line so the next event starts on a line of its own.
+        if (text && !text.endsWith('\n')) await appendFile(file, '\n', 'utf8')
+      })().catch(() => undefined)
       this.channels.set(jobId, created)
       ch = created
     }
@@ -67,26 +85,37 @@ export class EventHub {
   /** Replay events after `since`, then deliver live ones. Returns the unsubscribe function. */
   async subscribe(jobId: string, since: number, listener: Listener): Promise<() => void> {
     const ch = this.channel(jobId)
-    await ch.ready
-    await ch.tail
+    // Listen (buffering) before waiting for pending appends: an event emitted from here on is
+    // buffered, and one emitted before has its append queued on the tail awaited below, so it
+    // is in the file. Waiting first would miss an event emitted in between.
     const buffered: ServerEvent[] = []
     let replaying = true
     const wrapped: Listener = (e) => (replaying ? buffered.push(e) : listener(e))
     ch.listeners.add(wrapped)
-    const file = this.file(jobId)
-    let last = since
-    if (existsSync(file)) {
-      for (const line of (await readFile(file, 'utf8')).split('\n')) {
-        if (!line) continue
-        const event = JSON.parse(line) as ServerEvent
-        if (event.seq > since) {
-          listener(event)
-          last = event.seq
+    try {
+      await ch.ready
+      await ch.tail
+      const file = this.file(jobId)
+      let last = since
+      if (existsSync(file)) {
+        for (const event of parseEvents(await readFile(file, 'utf8'))) {
+          if (event.seq > last) {
+            listener(event)
+            last = event.seq
+          }
         }
       }
+      replaying = false
+      for (const e of buffered) {
+        if (e.seq > last) {
+          listener(e)
+          last = e.seq
+        }
+      }
+    } catch (error) {
+      ch.listeners.delete(wrapped)
+      throw error
     }
-    replaying = false
-    for (const e of buffered) if (e.seq > last) listener(e)
     return () => ch.listeners.delete(wrapped)
   }
 

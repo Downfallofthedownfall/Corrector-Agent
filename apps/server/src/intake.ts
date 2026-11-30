@@ -19,7 +19,7 @@ import { type RunLogger, runChecked } from '@corrector/runner'
 import { z } from 'zod'
 import type { ServerConfig } from './config.ts'
 import type { JobStore } from './jobs/store.ts'
-import type { RepoCache } from './repos/cache.ts'
+import type { RepoCache, ResolvedRepo } from './repos/cache.ts'
 
 export interface IntakeDeps {
   config: ServerConfig
@@ -114,8 +114,23 @@ export async function intake(deps: IntakeDeps, draft: JobInputDraft): Promise<Jo
     throw new IntakeError('no assignment selected: choose one (see resolve-assignment)', 'ASSIGNMENT_REQUIRED')
   }
   const id = deps.store.newId()
+  const assignment = input.assignment
   const repo = await deps.repos.snapshot(input.repo, id)
+  try {
+    return await snapshotJob(deps, { ...input, assignment }, id, repo)
+  } catch (error) {
+    // No job refers to the worktree yet: remove it, or every failed intake leaves a checkout behind.
+    if (repo.commitSha !== 'local') await deps.repos.removeWorktree(repo.gitDir, repo.worktreePath).catch(() => undefined)
+    throw error
+  }
+}
 
+async function snapshotJob(
+  deps: IntakeDeps,
+  input: JobInput & { assignment: NonNullable<JobInput['assignment']> },
+  id: string,
+  repo: ResolvedRepo,
+): Promise<Job> {
   const files: SnapshotFile[] = []
   const add = async (role: SnapshotFile['role'], path: string) => {
     const absolute = join(repo.worktreePath, path)

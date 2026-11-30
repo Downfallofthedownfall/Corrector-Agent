@@ -15,6 +15,7 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { PreToolDecision } from '@deepseek-ai/dsh-tools'
 import type { Confine } from './compute.ts'
 import { Config, expandHome } from './config.ts'
+import { imageMediaType } from './extract.ts'
 import { classifyToolCall, guardReason } from './policy.ts'
 import { GRADER_SYSTEM_PROMPT } from './prompt.ts'
 import { JobWorkspace } from './store.ts'
@@ -54,7 +55,7 @@ export function apply(ctx: Context, rawConfig: Config) {
     imageSink = async (exec, images, caption) => {
       const refs = await scoped.attachments.saveImages(
         await Promise.all(
-          images.map(async (img) => ({ data: new Uint8Array(await readFile(img.file)), mediaType: 'image/png' as const, name: basename(img.file) })),
+          images.map(async (img) => ({ data: new Uint8Array(await readFile(img.file)), mediaType: imageMediaType(img.file) ?? 'image/png', name: basename(img.file) })),
         ),
       )
       exec.deferContext(

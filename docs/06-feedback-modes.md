@@ -94,17 +94,19 @@ stdout 是 issue URL。默认标题：`Korrektur: <submission-stem> (<assignment
 
 **执行**
 ```bash
-git -C <repoCache> fetch --depth=50 origin <base>
-git -C <repoCache> worktree add -b <branch> <tmp>/pr-worktree origin/<base>
+git -C <repoCache> fetch origin +refs/heads/<base>:refs/remotes/origin/<base>
+git -C <repoCache> worktree add --detach <tmp>/pr-worktree origin/<base>
 # 写入文件 …
 git -C <tmp>/pr-worktree add reviews/
 git -C <tmp>/pr-worktree commit -m "review: <stem> (<assignmentLabel>)" -m "Corrector-Agent job <jobId>"
-git -C <tmp>/pr-worktree push -u origin <branch>
+git -C <tmp>/pr-worktree push -u origin HEAD:refs/heads/<branch>
 gh pr create -R <owner>/<repo> --base <base> --head <branch> \
   --title "Review: <stem> (<assignmentLabel>)" --body-file <tmp>/pr-body.md --draft
 git -C <repoCache> worktree remove <tmp>/pr-worktree
 ```
 - 再次发布同一个 Job：在同一分支上追加 commit 并 push，再执行 `gh pr edit <N> -R … --body-file …`
+- 不用 `--depth`（会把共享的仓库缓存变成浅克隆），也不建本地分支（失败后残留的本地分支会挡住重试）：在分离的 HEAD 上提交，再推到 `refs/heads/<branch>`
+- 上次 push 成功但 PR 没开成：远端分支最新提交的说明里有 `Corrector-Agent job <jobId>`，就认作本 Job 的分支，追加 commit 后再开 PR
 - **永远不推送到默认分支**；分支已存在且不是本 Job 创建的（标记不符），就中止并提示
 
 **撤回**

@@ -133,8 +133,9 @@ async function main(argv: string[]): Promise<number> {
 
   if (command === 'resolve-assignment') {
     if (!values.course) throw new IntakeError('--course is required', 'USAGE')
-    const snap = await repos.snapshot(repo, store.newId())
-    const r = await resolveAssignment(deps, { gitDir: snap.gitDir, commitSha: snap.commitSha, submissionPath: values.submission, course: values.course })
+    // Resolve only: a worktree (repos.snapshot) would be left behind by every call.
+    const resolved = await repos.resolve(repo)
+    const r = await resolveAssignment(deps, { ...resolved, submissionPath: values.submission, course: values.course })
     process.stdout.write(`${JSON.stringify(r, null, 2)}\n`)
     return r.needsConfirmation ? 2 : 0
   }

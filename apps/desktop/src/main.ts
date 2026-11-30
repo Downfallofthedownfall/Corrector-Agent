@@ -11,6 +11,7 @@ import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions, session, shell } from 'electron'
+import { isSameOrigin } from './urls.ts'
 
 const DOCS_URL = 'https://github.com/Downfallofthedownfall/Corrector-Agent'
 
@@ -110,7 +111,7 @@ const LOADING_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!docty
 <body><div style="text-align:center"><div><span class="dot"></span><span class="dot"></span><span class="dot"></span></div><p>Starting Corrector…</p></div></body></html>`)}`
 
 function isAppUrl(url: string): boolean {
-  return serverUrl !== undefined && url.startsWith(serverUrl.replace(/\/$/, ''))
+  return isSameOrigin(url, serverUrl)
 }
 
 function createWindow(): BrowserWindow {

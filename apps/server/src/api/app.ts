@@ -19,7 +19,7 @@ import { listDomainPacks } from '@corrector/domain-packs'
 import { PublishError } from '@corrector/feedback'
 import { runChecked } from '@corrector/runner'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
-import { stringify as toYaml } from 'yaml'
+import { parse as parseYaml, stringify as toYaml } from 'yaml'
 import { z, ZodError } from 'zod'
 import { loadConfig, type ServerConfig, ServerConfigSchema } from '../config.ts'
 import { checkHealth } from '../health.ts'
@@ -103,6 +103,9 @@ function errorResponse(c: Context, error: unknown) {
   return c.json({ error: { code: 'INTERNAL', message } }, 500)
 }
 
+/** Data directories that GET /api/config returns resolved (absolute). */
+const DATA_DIRS = ['dshHome', 'jobsRoot', 'reposRoot', 'domainPacksDir', 'coursesDir'] as const
+
 const RepoParams = z.object({ owner: z.string().regex(/^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/), repo: z.string().regex(/^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/) })
 
 export function createApp(deps: AppDeps): Hono {
@@ -152,7 +155,18 @@ export function createApp(deps: AppDeps): Hono {
 
   app.put('/api/config', async (c) => {
     const parsed = ServerConfigSchema.parse(await c.req.json())
-    await writeFile(join(deps.config.home, 'config.yaml'), toYaml(parsed), 'utf8')
+    const file = join(deps.config.home, 'config.yaml')
+    // GET returns the data directories resolved to absolute paths; writing those back would pin
+    // them in config.yaml (a moved Corrector home or portable folder would keep using the old
+    // place). An unchanged directory keeps what the file had, or stays unset.
+    const raw = (existsSync(file) ? (parseYaml(await readFile(file, 'utf8')) ?? {}) : {}) as Record<string, unknown>
+    const written: Record<string, unknown> = { ...parsed }
+    for (const key of DATA_DIRS) {
+      if (written[key] === undefined || resolve(String(written[key])) !== resolve(deps.config[key])) continue
+      if (typeof raw[key] === 'string') written[key] = raw[key]
+      else delete written[key]
+    }
+    await writeFile(file, toYaml(written), 'utf8')
     Object.assign(deps.config, await loadConfig(deps.config.home))
     const { home: _h, ...rest } = deps.config
     return c.json(rest)
@@ -285,9 +299,10 @@ export function createApp(deps: AppDeps): Hono {
 
   app.get('/api/jobs/:id/report', async (c) => {
     const id = c.req.param('id')
+    const current = await store.reportFile(id)
     const report = await store.report(id)
-    if (!report) return c.json({ error: { code: 'NOT_FOUND', message: 'no report yet' } }, 404)
-    return c.json({ report, edited: existsSync(join(store.dir(id), 'report.edited.json')) })
+    if (!report || !current) return c.json({ error: { code: 'NOT_FOUND', message: 'no report yet' } }, 404)
+    return c.json({ report, edited: current.edited })
   })
 
   app.patch('/api/jobs/:id/report', async (c) => {
@@ -317,14 +332,24 @@ export function createApp(deps: AppDeps): Hono {
   })
 
   // ---- publishing -----------------------------------------------------------------
-  app.post('/api/jobs/:id/publish/plan', async (c) => c.json(await publisher.plan(c.req.param('id'), FeedbackTargetSchema.parse(await c.req.json()))))
+  // A run rewrites the report and the job status: nothing is planned or published meanwhile.
+  const runConflict = (c: Context, id: string) =>
+    runs.isRunning(id) ? c.json({ error: { code: 'CONFLICT', message: 'the job is running; wait for it to finish or cancel it' } }, 409) : null
+
+  app.post('/api/jobs/:id/publish/plan', async (c) => {
+    const id = c.req.param('id')
+    return runConflict(c, id) ?? c.json(await publisher.plan(id, FeedbackTargetSchema.parse(await c.req.json())))
+  })
 
   app.post('/api/jobs/:id/publish', async (c) => {
+    const id = c.req.param('id')
     const { planHash } = z.object({ planHash: z.string().min(1) }).parse(await c.req.json())
-    return c.json(await publisher.publish(c.req.param('id'), planHash))
+    return runConflict(c, id) ?? c.json(await publisher.publish(id, planHash))
   })
 
   app.post('/api/jobs/:id/publish/:index/revert', async (c) => {
+    const conflict = runConflict(c, c.req.param('id'))
+    if (conflict) return conflict
     const index = z.coerce.number().int().min(0).parse(c.req.param('index'))
     const body = z.object({ planHash: z.string().optional() }).parse(await c.req.json().catch(() => ({})))
     if (!body.planHash) return c.json(await publisher.revertPlan(c.req.param('id'), index))

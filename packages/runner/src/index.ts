@@ -282,3 +282,5 @@ export async function toolVersion(command: string, versionArgs: readonly string[
     return null
   }
 }
+
+export { type FileLockOptions, withFileLock } from './lock.ts'

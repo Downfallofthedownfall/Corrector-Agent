@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { appendFile, mkdir, readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -17,6 +18,7 @@ import {
   type VerifiedResult,
   VerifiedResultSchema,
 } from '@corrector/core'
+import { withFileLock } from '@corrector/runner'
 import { z } from 'zod'
 import { CorrectorToolError } from './errors.ts'
 
@@ -82,6 +84,14 @@ export class JobWorkspace {
     }
   }
 
+  /**
+   * Serialize a read-modify-write of job.json with the server, which updates the same file
+   * from its own process (status, publish records). Same lock file as the server's JobStore.
+   */
+  withJobFileLock<T>(fn: () => Promise<T>): Promise<T> {
+    return this.withLock(() => withFileLock(this.path('job.json.lock'), fn))
+  }
+
   // ---- generic JSON helpers -------------------------------------------------
 
   private async readJson<T>(name: string, schema: z.ZodType<T>): Promise<T | null> {
@@ -95,7 +105,7 @@ export class JobWorkspace {
   async writeJson(name: string, value: unknown): Promise<void> {
     const file = this.path(name)
     await mkdir(dirname(file), { recursive: true })
-    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+    const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`
     await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
     await rename(tmp, file)
   }
@@ -103,7 +113,7 @@ export class JobWorkspace {
   async writeText(name: string, text: string): Promise<void> {
     const file = this.path(name)
     await mkdir(dirname(file), { recursive: true })
-    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+    const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`
     await writeFile(tmp, text, 'utf8')
     await rename(tmp, file)
   }

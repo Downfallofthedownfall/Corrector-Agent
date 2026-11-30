@@ -384,7 +384,7 @@ export async function addVerified(ws: JobWorkspace, input: VerifiedResult, opts:
 }
 
 export async function setStage(ws: JobWorkspace, stage: StageId, status: StageState['status'], note?: string) {
-  return ws.withLock(async () => {
+  return ws.withJobFileLock(async () => {
     const job = await ws.readJob()
     const stages = job.stages.map((s): StageState => {
       if (s.id !== stage) return s

@@ -197,6 +197,16 @@ function defaultBranch(report: Report, ctx: PublishContext): string {
   return `corrector/${slugify(reportStem(report))}-${d}-${ctx.job.id.slice(0, 6).toLowerCase()}`
 }
 
+/**
+ * Whether the remote branch tip is a commit of this job (an earlier attempt pushed it and then
+ * failed before the PR was opened). Fetches the branch into the cache; nothing is written to GitHub.
+ */
+async function pushedByJob(ctx: PublishContext, repoDir: string, branch: string, sha: string): Promise<boolean> {
+  await execOk(ctx, [...ctx.git, '-C', repoDir, 'fetch', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`])
+  const message = await execOk(ctx, [...ctx.git, '-C', repoDir, 'log', '-1', '--format=%B', sha, '--'])
+  return message.split(/\r?\n/).some((line) => line.trim() === `Corrector-Agent job ${ctx.job.id}`)
+}
+
 const SAFE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[\w .()\-/]+$/
 
 async function planReviewPr(
@@ -216,21 +226,29 @@ async function planReviewPr(
   }
 
   const previous = activeRecords(ctx, 'pr').find((r) => r.prNumber && r.branch && !r.reviewId)
-  let branch = previous?.branch ?? target.branch ?? defaultBranch(report, ctx)
+  const branch = previous?.branch ?? target.branch ?? defaultBranch(report, ctx)
   let prNumber = previous?.prNumber
   if (branch === defaultBranchName || branch === base) throw new PublishError(`refusing to push to '${branch}'`, 'UNSAFE_BRANCH')
   if (!/^[\w./-]+$/.test(branch) || branch.includes('..') || branch.startsWith('-')) {
     throw new PublishError(`invalid branch name '${branch}'`, 'UNSAFE_BRANCH')
   }
   const marker = `corrector-agent job=${ctx.job.id}`
+  /** The review branch already exists on origin (our PR, or a push whose PR was never opened). */
+  let branchExists = Boolean(prNumber)
   if (!prNumber) {
     const remote = await execOk(ctx, [...ctx.git, '-C', ctx.repoDir, 'ls-remote', '--heads', 'origin', branch])
+    const remoteSha = remote
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/))
+      .find(([sha, ref]) => /^[0-9a-f]{40}$/.test(sha ?? '') && ref === `refs/heads/${branch}`)?.[0]
     if (remote.trim()) {
       const prs = PrListSchema.parse(JSON.parse(await execOk(ctx, [...ctx.gh, 'pr', 'list', '-R', slug, '--head', branch, '--state', 'all', '--json', 'number,body,state,url'])))
       const ours = prs.find((p) => p.body.includes(marker))
-      if (!ours) throw new PublishError(`branch '${branch}' already exists and was not created by this job`, 'BRANCH_EXISTS')
-      prNumber = ours.number
-      branch = branch.toString()
+      if (ours) prNumber = ours.number
+      else if (!remoteSha || !(await pushedByJob(ctx, ctx.repoDir, branch, remoteSha))) {
+        throw new PublishError(`branch '${branch}' already exists and was not created by this job`, 'BRANCH_EXISTS')
+      }
+      branchExists = true
     }
   }
 
@@ -243,11 +261,17 @@ async function planReviewPr(
   const title = t(report.lang, 'pr.title', { stem: reportStem(report), assignment: report.header.assignmentLabel })
   const wt = '<tmp>/pr-worktree'
   const repoDir = ctx.repoDir
+  // No --depth (it would turn the shared repository cache into a shallow clone) and no local
+  // branch (a failed attempt would leave it behind and block the retry): the commit is made on a
+  // detached HEAD and pushed to refs/heads/<branch>.
+  const startRef = branchExists ? branch : base
   const steps = [
-    step([...ctx.git, '-C', repoDir, 'fetch', '--depth=50', 'origin', prNumber ? branch : base], `Fetch ${prNumber ? branch : base} from origin`, { mutates: false }),
-    prNumber
-      ? step([...ctx.git, '-C', repoDir, 'worktree', 'add', '--detach', wt, `origin/${branch}`], `Check out the review branch ${branch} in a temporary worktree`, { mutates: false })
-      : step([...ctx.git, '-C', repoDir, 'worktree', 'add', '-b', branch, wt, `origin/${base}`], `Create branch ${branch} from origin/${base} in a temporary worktree`, { mutates: false }),
+    step([...ctx.git, '-C', repoDir, 'fetch', 'origin', `+refs/heads/${startRef}:refs/remotes/origin/${startRef}`], `Fetch ${startRef} from origin`, { mutates: false }),
+    step(
+      [...ctx.git, '-C', repoDir, 'worktree', 'add', '--detach', wt, `origin/${startRef}`],
+      branchExists ? `Check out the review branch ${branch} in a temporary worktree` : `Start the review branch ${branch} from origin/${base} in a temporary worktree`,
+      { mutates: false },
+    ),
     step([...ctx.git, '-C', wt, 'add', '--', reportPath], `Write and stage ${reportPath}`, { mutates: false, writeFilesTo: wt }),
     step(
       [...ctx.git, '-C', wt, 'commit', '-m', `review: ${reportStem(report)} (${report.header.assignmentLabel})`, '-m', `Corrector-Agent job ${ctx.job.id}`],
@@ -265,6 +289,7 @@ async function planReviewPr(
     step([...ctx.git, '-C', repoDir, 'worktree', 'remove', '--force', wt], 'Remove the temporary worktree', { mutates: false, always: true }),
   ]
   if (prNumber) warnings.push(`PR #${prNumber} already exists for this job: a new commit is added and its description updated`)
+  else if (branchExists) warnings.push(`branch ${branch} was pushed by an earlier attempt of this job: a new commit is added and the PR opened`)
   return finishPlan({
     mode: 'pr',
     targetLabel: prNumber ? `${slug} PR #${prNumber} (branch ${branch})` : `${slug}: new PR ${branch} → ${base}`,

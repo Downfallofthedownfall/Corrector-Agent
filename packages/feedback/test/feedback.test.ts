@@ -271,9 +271,8 @@ describe('pr mode: new review PR', () => {
           "-C",
           "/cache/course/physik",
           "fetch",
-          "--depth=50",
           "origin",
-          "main",
+          "+refs/heads/main:refs/remotes/origin/main",
         ],
         [
           "git",
@@ -281,8 +280,7 @@ describe('pr mode: new review PR', () => {
           "/cache/course/physik",
           "worktree",
           "add",
-          "-b",
-          "corrector/physik-w45-20261129-01jdem",
+          "--detach",
           "<tmp>/pr-worktree",
           "origin/main",
         ],
@@ -369,6 +367,43 @@ describe('pr mode: new review PR', () => {
     ])
     await expect(planPublish(REPORT, target, ctx)).rejects.toMatchObject({ code: 'BRANCH_EXISTS' })
     await expect(planPublish(REPORT, { ...target, branch: 'main' }, ctx)).rejects.toMatchObject({ code: 'UNSAFE_BRANCH' })
+  })
+
+  it('resumes a branch this job pushed when opening its PR failed', async () => {
+    const branch = 'corrector/physik-w45-20261129-01jdem'
+    const sha = 'c'.repeat(40)
+    const { ctx, calls } = ctxWith(makeJob(), [
+      authOk,
+      repoView,
+      (a) => (has(a, 'ls-remote') ? { stdout: `${sha}\trefs/heads/${branch}\n` } : undefined),
+      (a) => (has(a, 'pr', 'list') ? { stdout: '[]' } : undefined),
+      (a) => (has(a, 'log') ? { stdout: `review: Physik W45 (Blatt 03)\n\nCorrector-Agent job ${JOB_ID}\n` } : undefined),
+    ])
+    const plan = await planPublish(REPORT, target, ctx)
+    expect(calls.some((c) => has(c.argv, 'log', sha))).toBe(true)
+    expect(plan.steps[0]!.argv).toContain(`+refs/heads/${branch}:refs/remotes/origin/${branch}`)
+    expect(plan.steps[1]!.argv).toEqual(['git', '-C', '/cache/course/physik', 'worktree', 'add', '--detach', '<tmp>/pr-worktree', `origin/${branch}`])
+    expect(plan.steps.some((s) => has(s.argv, 'pr', 'create'))).toBe(true)
+    expect(plan.warnings.some((w) => w.includes('pushed by an earlier attempt'))).toBe(true)
+  })
+
+  it('refuses a branch whose tip is not a commit of this job', async () => {
+    const branch = 'corrector/physik-w45-20261129-01jdem'
+    const { ctx } = ctxWith(makeJob(), [
+      authOk,
+      repoView,
+      (a) => (has(a, 'ls-remote') ? { stdout: `${'d'.repeat(40)}\trefs/heads/${branch}\n` } : undefined),
+      (a) => (has(a, 'pr', 'list') ? { stdout: '[]' } : undefined),
+      (a) => (has(a, 'log') ? { stdout: 'unrelated work\n\nCorrector-Agent job 01JOTHER00000000000000000A\n' } : undefined),
+    ])
+    await expect(planPublish(REPORT, target, ctx)).rejects.toMatchObject({ code: 'BRANCH_EXISTS' })
+  })
+
+  it('creates no local branch, so a failed attempt can be retried with the same plan', async () => {
+    const { ctx } = ctxWith(makeJob(), [authOk, repoView, noRemoteBranch])
+    const plan = await planPublish(REPORT, target, ctx)
+    expect(plan.steps.some((s) => s.argv.includes('-b') || s.argv.includes('-B'))).toBe(false)
+    expect(plan.steps.some((s) => s.argv.some((a) => a.startsWith('--depth')))).toBe(false)
   })
 
   it('adds a commit to the same branch when publishing again', async () => {

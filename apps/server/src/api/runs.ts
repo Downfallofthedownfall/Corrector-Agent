@@ -56,7 +56,7 @@ export class RunManager {
     const { store, hub, runner, config } = this.deps
     const controller = new AbortController()
     const pending = new Map<string, Pending>()
-    const emit = (e: ServerEventBody) => void hub.emit(jobId, e)
+    const emit = (e: ServerEventBody) => void hub.emit(jobId, e).catch(() => undefined)
 
     const ask = async <T>(kind: Pending['kind'], build: (requestId: string) => ServerEventBody, fallback: T, signal?: AbortSignal): Promise<T> => {
       const requestId = randomUUID()
@@ -67,16 +67,18 @@ export class RunManager {
         controller.signal.addEventListener('abort', cancel, { once: true })
         signal?.addEventListener('abort', cancel, { once: true })
       })
-      await store.setStatus(jobId, 'awaiting-input')
-      emit({ type: 'job.status', status: 'awaiting-input' })
-      emit(event)
       try {
+        // The status is informational: a failed write must not keep the request from the GUI
+        // (or leave it registered forever).
+        await store.setStatus(jobId, 'awaiting-input').catch(() => undefined)
+        emit({ type: 'job.status', status: 'awaiting-input' })
+        emit(event)
         return await answer
       } finally {
         pending.delete(requestId)
         emit({ type: 'request.resolved', requestId })
         if (!controller.signal.aborted && pending.size === 0) {
-          await store.setStatus(jobId, 'running')
+          await store.setStatus(jobId, 'running').catch(() => undefined)
           emit({ type: 'job.status', status: 'running' })
         }
       }

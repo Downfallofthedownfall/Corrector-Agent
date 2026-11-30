@@ -43,6 +43,9 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   const { config } = opts
   const token = opts.token ?? randomBytes(24).toString('base64url')
   const store = new JobStore(config.jobsRoot)
+  // Jobs a previous server left running (killed, desktop window closed) would stay stuck forever.
+  const interrupted = await store.recoverInterrupted()
+  if (interrupted.length > 0) process.stderr.write(`Marked ${interrupted.length} interrupted job(s) as failed or back in review: ${interrupted.join(', ')}\n`)
   const repos = new RepoCache({ reposRoot: config.reposRoot, git: config.binaries.git, gh: config.binaries.gh })
   const hub = new EventHub(store)
   const runner: JobRunner = opts.harness === 'fake' ? runFakeJob : runJob
@@ -82,14 +85,18 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
         closed = true
         unsubscribe?.()
       })
-      void hub
+      hub
         .subscribe(jobId, since, (event) => {
           if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(event))
         })
-        .then((u) => {
-          if (closed) u()
-          else unsubscribe = u
-        })
+        .then(
+          (u) => {
+            if (closed) u()
+            else unsubscribe = u
+          },
+          // A job directory that cannot be read: close the socket instead of crashing the server.
+          () => ws.close(1011, 'event stream unavailable'),
+        )
     })
   })
 

@@ -31,6 +31,22 @@ export function gradeInSummary(text: string): boolean {
   return new RegExp(`${word}[^\\n]{0,30}?${fraction}|${fraction}\\s*(?:points?|punkte|p\\.|分)`, 'iu').test(text)
 }
 
+/**
+ * verified.jsonl is append-only: recording the same confirmation again (same task and
+ * verification claims, e.g. with a corrected statement) replaces the earlier entry.
+ */
+export function latestVerified(entries: readonly VerifiedResult[]): VerifiedResult[] {
+  const byKey = new Map<string, VerifiedResult>()
+  for (const entry of entries) {
+    const key = entry.verificationId
+      ? JSON.stringify([entry.taskId, entry.verificationId, [...(entry.claims ?? [])].sort()])
+      : JSON.stringify([entry.taskId, entry.statement.trim()])
+    byKey.delete(key)
+    byKey.set(key, entry)
+  }
+  return [...byKey.values()]
+}
+
 export type FinalizeResult =
   | { ok: true; reportPath: string; markdownPath: string; warnings: string[] }
   | { ok: false; problems: string[]; warnings: string[] }
@@ -67,7 +83,7 @@ export async function finalizeReport(
   // older runs that are not are left out rather than blocking the report).
   const requireClaims = pack?.manifest.verification.numeric ?? false
   const verified: VerifiedResult[] = []
-  for (const entry of await ws.readVerified()) {
+  for (const entry of latestVerified(await ws.readVerified())) {
     const problem = verifiedSupportProblem(entry, verifications, requireClaims)
     if (problem) warnings.push(`verified result for ${entry.taskId} left out of the report: ${problem}`)
     else verified.push(entry)

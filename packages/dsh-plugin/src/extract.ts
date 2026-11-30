@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import type { Job } from '@corrector/core'
 import { run, runChecked } from '@corrector/runner'
@@ -23,7 +23,14 @@ const TEXT_EXT = new Set([
   '.md', '.markdown', '.tex', '.txt', '.rst', '.html', '.htm', '.xml', '.py', '.js', '.mjs', '.ts', '.java', '.c', '.cpp', '.h', '.hpp',
   '.rs', '.go', '.r', '.jl', '.m', '.sh', '.json', '.yaml', '.yml', '.toml', '.ini', '.cfg', '.csv', '.ipynb',
 ])
-const IMAGE_EXT: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
+const IMAGE_EXT: Record<string, ImageMediaType> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
+
+export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp'
+
+/** Media type of an image file by extension (rendered pages and crops are PNG). */
+export function imageMediaType(path: string): ImageMediaType | undefined {
+  return IMAGE_EXT[extname(path).toLowerCase()]
+}
 
 function classify(path: string): Pick<ResolvedFile, 'kind' | 'mediaType'> {
   const ext = extname(path).toLowerCase()
@@ -144,7 +151,7 @@ export async function extractText(
 
 export interface RenderedPage {
   page: number
-  /** Job-relative PNG path (absent when DeepSeek OCR replaced rendering). */
+  /** Job-relative image path: a rendered PNG, or a copy of an image input (absent when DeepSeek OCR replaced rendering). */
   image?: string
   dpi: number
   /** Present when the model has no vision and OCR was used. */
@@ -234,8 +241,20 @@ export async function renderPages(
     }
   }
   if (file.kind === 'image') {
-    // Images are their own single page.
-    return { path: file.path, pageCount: 1, pages: [{ page: 1, image: `@worktree/${file.path}`, dpi: 0 }], ocr: false }
+    // Images are their own single page. Copy it into the job directory: images are
+    // delivered (and queued for the next turn) from there, like rendered pages.
+    selectPages(1, target.pages)
+    const image = `images/${cacheKey(file.path)}${extname(file.path).toLowerCase()}`
+    if (!existsSync(ws.path(image))) {
+      await mkdir(ws.path('images'), { recursive: true })
+      await copyFile(file.absolute, ws.path(image))
+    }
+    const page: RenderedPage = { page: 1, image, dpi: 0 }
+    if (!cfg.vision) {
+      page.ocrText = await ocrImage(cfg, ws.path(image), signal)
+      await ws.markOcrPages([`${role}:1`])
+    }
+    return { path: file.path, pageCount: 1, pages: [page], ocr: !cfg.vision }
   }
   if (file.kind !== 'pdf') throw new CorrectorToolError('only PDFs and images can be rendered', 'FILE_TYPE_UNSUPPORTED')
   const total = (await pdfPages(ws, cfg, file, signal)).length

@@ -63,7 +63,7 @@ export class PublishService {
   }
 
   async publish(jobId: string, planHash: string): Promise<PublishRecord[]> {
-    if (this.busy.has(jobId)) throw new PublishError('a publish for this job is already running', 'STEP_FAILED')
+    if (this.busy.has(jobId)) throw new PublishError('a publish or withdrawal for this job is already running', 'STEP_FAILED')
     this.busy.add(jobId)
     const { store, hub } = this.deps
     try {
@@ -109,6 +109,17 @@ export class PublishService {
   }
 
   async revert(jobId: string, index: number, planHash: string): Promise<PublishRecord> {
+    // One publish or withdrawal per job at a time: a double click must not run the plan twice.
+    if (this.busy.has(jobId)) throw new PublishError('a publish or withdrawal for this job is already running', 'STEP_FAILED')
+    this.busy.add(jobId)
+    try {
+      return await this.revertLocked(jobId, index, planHash)
+    } finally {
+      this.busy.delete(jobId)
+    }
+  }
+
+  private async revertLocked(jobId: string, index: number, planHash: string): Promise<PublishRecord> {
     const saved = await this.load(jobId, `revert-plan-${index}.json`)
     const job = await this.deps.store.get(jobId)
     const record = job.publish[index]

@@ -45,6 +45,8 @@ const SHA = /^[0-9a-f]{40}$/
 
 export class RepoCache {
   private readonly opts: RepoCacheOptions
+  /** Clone/fetch in progress per clone directory: concurrent callers share it. */
+  private readonly syncing = new Map<string, Promise<string>>()
 
   constructor(opts: RepoCacheOptions) {
     this.opts = opts
@@ -64,15 +66,26 @@ export class RepoCache {
     return join(this.opts.reposRoot, owner, repo)
   }
 
-  /** Clone (once, blob-less) and fetch the latest state — submissions are often pushed minutes before grading. */
-  async ensureClone(owner: string, repo: string): Promise<string> {
+  /**
+   * Clone (once, blob-less) and fetch the latest state — submissions are often pushed minutes
+   * before grading. Concurrent calls for one repository share a single clone/fetch: two clones
+   * into the same directory would delete each other's work, and parallel fetches fight over
+   * ref locks.
+   */
+  ensureClone(owner: string, repo: string): Promise<string> {
     const dir = this.cloneDir(owner, repo)
-    if (!existsSync(join(dir, '.git')) && !existsSync(join(dir, 'HEAD'))) {
-      await mkdir(join(this.opts.reposRoot, owner), { recursive: true })
-      await this.cloneInto(owner, repo, dir)
-    }
-    await this.git(['-C', dir, 'fetch', '--prune', 'origin'])
-    return dir
+    const running = this.syncing.get(dir)
+    if (running) return running
+    const sync = (async () => {
+      if (!existsSync(join(dir, '.git')) && !existsSync(join(dir, 'HEAD'))) {
+        await mkdir(join(this.opts.reposRoot, owner), { recursive: true })
+        await this.cloneInto(owner, repo, dir)
+      }
+      await this.git(['-C', dir, 'fetch', '--prune', 'origin'])
+      return dir
+    })().finally(() => this.syncing.delete(dir))
+    this.syncing.set(dir, sync)
+    return sync
   }
 
   /**

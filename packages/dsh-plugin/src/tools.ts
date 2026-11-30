@@ -37,7 +37,7 @@ import { zodParameters, zodValue } from './schema-spec.ts'
 import { JobWorkspace } from './store.ts'
 
 export interface PageImage {
-  /** Absolute PNG path. */
+  /** Absolute image path (a rendered PNG or a copied image input). */
   file: string
   label: string
 }

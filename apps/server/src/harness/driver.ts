@@ -4,8 +4,8 @@
  * directory, so dsh's workspace-write boundary is the job directory.
  */
 import { existsSync } from 'node:fs'
-import { readFile, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readFile, realpath, rm, stat } from 'node:fs/promises'
+import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { Job, ServerEventBody } from '@corrector/core'
 import { DeepSeekHarness, type HarnessNotification, type HarnessSession, type SdkPromptContentBlock } from '@deepseek-ai/dsh-sdk-client'
 import type { SdkUserQuestionRequest, SdkUserQuestionResult } from '@deepseek-ai/dsh-sdk-protocol'
@@ -116,17 +116,49 @@ async function reportWrittenAfter(dir: string, since: number): Promise<boolean> 
   return (await stat(file)).mtimeMs >= since
 }
 
+type QueuedImageType = 'image/png' | 'image/jpeg' | 'image/webp'
+const QUEUED_IMAGE_TYPES: Record<string, QueuedImageType> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
+
+/**
+ * A queued image file, or null when it is not an image inside the job directory.
+ * pending-images.json lives in the agent-writable job directory, so its paths are untrusted.
+ */
+async function queuedImageFile(dir: string, file: unknown): Promise<{ path: string; mimeType: QueuedImageType } | null> {
+  if (typeof file !== 'string' || !file) return null
+  const mimeType = QUEUED_IMAGE_TYPES[extname(file).toLowerCase()]
+  if (!mimeType) return null
+  try {
+    const root = await realpath(dir)
+    const target = await realpath(resolve(root, file))
+    const rel = relative(root, target)
+    if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null
+    return { path: target, mimeType }
+  } catch {
+    return null
+  }
+}
+
 /** Images the plugin queued because no attachment service was available (docs/05 route 2). */
-async function takeQueuedImages(dir: string): Promise<SdkPromptContentBlock[] | null> {
+export async function takeQueuedImages(dir: string): Promise<SdkPromptContentBlock[] | null> {
   const file = join(dir, 'pending-images.json')
   if (!existsSync(file)) return null
-  const queued = JSON.parse(await readFile(file, 'utf8')) as { file: string; label: string }[]
+  let queued: unknown
+  try {
+    queued = JSON.parse(await readFile(file, 'utf8'))
+  } catch {
+    queued = []
+  }
   await rm(file, { force: true })
-  if (queued.length === 0) return null
-  const blocks: SdkPromptContentBlock[] = [{ type: 'text', text: queuedImagesPrompt(queued.map((q) => q.label)) }]
-  for (const q of queued) {
-    const data = (await readFile(join(dir, q.file))).toString('base64')
-    blocks.push({ type: 'image', data, mimeType: 'image/png', name: q.label })
+  const images: { path: string; mimeType: QueuedImageType; label: string }[] = []
+  for (const q of Array.isArray(queued) ? (queued as { file?: unknown; label?: unknown }[]) : []) {
+    const image = await queuedImageFile(dir, q?.file)
+    if (image) images.push({ ...image, label: typeof q.label === 'string' ? q.label : 'image' })
+  }
+  if (images.length === 0) return null
+  const blocks: SdkPromptContentBlock[] = [{ type: 'text', text: queuedImagesPrompt(images.map((q) => q.label)) }]
+  for (const q of images) {
+    const data = (await readFile(q.path)).toString('base64')
+    blocks.push({ type: 'image', data, mimeType: q.mimeType, name: q.label })
   }
   return blocks
 }
