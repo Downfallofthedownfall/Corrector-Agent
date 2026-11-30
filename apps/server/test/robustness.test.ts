@@ -1,17 +1,19 @@
 /**
  * Regressions: report precedence after a re-run, jobs left active by a dead server,
  * concurrent job.json updates, torn event logs, the subscribe window, queued image
- * paths, worktree cleanup, concurrent clones, settings save and publish during a run.
+ * paths, worktree cleanup, concurrent clones, settings save, publish during a run and
+ * the job status after publishing (saved locally vs published).
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { initialStages, type Job, JobInputSchema, ReportSchema, type ServerEvent } from '@corrector/core'
+import { initialStages, type Job, JobInputSchema, ReportSchema, type ServerEvent, statusFromRecords } from '@corrector/core'
+import type { Exec } from '@corrector/feedback'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/api/app.ts'
 import { EventHub } from '../src/api/events.ts'
-import type { PublishService } from '../src/api/publish.ts'
+import { PublishService } from '../src/api/publish.ts'
 import type { RunManager } from '../src/api/runs.ts'
 import { loadConfig } from '../src/config.ts'
 import { takeQueuedImages } from '../src/harness/driver.ts'
@@ -92,6 +94,14 @@ describe('interrupted jobs', () => {
     expect(failed.stages.find((s) => s.id === 'extract')).toMatchObject({ status: 'failed', note: 'interrupted' })
     expect((await store.get(publishing)).status).toBe('review')
     expect((await store.get(live)).status).toBe('awaiting-input')
+
+    // An interrupted publish of a job that already kept a local copy goes back to 'saved'.
+    const savedBefore = store.newId()
+    const gui = { at: 'x', mode: 'gui' as const, bodySha256: 'b', planHash: 'p' }
+    await store.save({ ...(await store.get(running)), id: savedBefore, status: 'publishing', publish: [gui] })
+    writeFileSync(join(store.dir(savedBefore), 'owner.pid'), '0\n')
+    expect(await store.recoverInterrupted()).toEqual([savedBefore])
+    expect((await store.get(savedBefore)).status).toBe('saved')
     expect(existsSync(join(store.dir(running), 'owner.pid'))).toBe(false)
   })
 })
@@ -304,3 +314,72 @@ describe('publishing during a run', () => {
   })
 })
 
+describe('job status after publishing', () => {
+  it('derives saved, published or review from the live records', () => {
+    const rec = (mode: 'gui' | 'issue' | 'pr', revertedAt?: string) => ({ at: 'x', mode, bodySha256: 'b', planHash: 'p', ...(revertedAt ? { revertedAt } : {}) })
+    expect(statusFromRecords([])).toBe('review')
+    expect(statusFromRecords([rec('gui')])).toBe('saved')
+    expect(statusFromRecords([rec('gui'), rec('issue')])).toBe('published')
+    expect(statusFromRecords([rec('gui'), rec('pr', 'y')])).toBe('saved')
+    expect(statusFromRecords([rec('gui', 'y'), rec('issue', 'y')])).toBe('review')
+  })
+
+  it('is saved for local copies only and published once something left this computer, also after failures and withdrawals', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'corrector-status-'))
+    const config = await loadConfig(join(root, 'home'))
+    const store = new JobStore(config.jobsRoot)
+    const id = store.newId()
+    await store.save({
+      version: 1,
+      id,
+      createdAt: new Date().toISOString(),
+      status: 'review',
+      input: JobInputSchema.parse({
+        repo: { kind: 'github', owner: 'course', repo: 'physik' },
+        submission: { path: 's.pdf' },
+        assignment: { path: 'a.pdf' },
+        reportLang: 'de',
+        summaryLang: 'de',
+        feedback: { mode: 'gui' },
+      }),
+      snapshot: { commitSha: 'abc', worktreePath: root, files: [] },
+      stages: initialStages(),
+      publish: [],
+    })
+    writeFileSync(join(store.dir(id), 'report.json'), JSON.stringify({ ...REPORT, jobId: id }))
+    let commentFails = false
+    const exec: Exec = async (argv) => {
+      const a = argv.join(' ')
+      const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: '', timedOut: false })
+      if (a.includes('auth status')) return ok('ok')
+      if (a.includes('issue view')) return ok(JSON.stringify({ number: 9, title: 'W45', state: 'OPEN', url: 'https://github.com/course/physik/issues/9', comments: [] }))
+      if (a.includes('issue comment') && !commentFails) return ok('https://github.com/course/physik/issues/9#issuecomment-4242\n')
+      if (a.includes('-X DELETE')) return ok('')
+      return { exitCode: 1, stdout: '', stderr: `refused: ${a}`, timedOut: false }
+    }
+    const publisher = new PublishService({ config, store, repos: new RepoCache({ reposRoot: config.reposRoot, git: ['git'], gh: ['gh'] }), hub: new EventHub(store), exec })
+    const publishTo = async (target: unknown) => publisher.publish(id, (await publisher.plan(id, target)).planHash)
+    const status = async () => (await store.get(id)).status
+    const issue = { mode: 'issue', action: 'comment', issue: 9, editExisting: false }
+
+    const [local] = await publishTo({ mode: 'gui' })
+    expect(await status()).toBe('saved')
+
+    // A failed comment leaves the local copy live: still 'saved', not 'review'.
+    commentFails = true
+    await expect(publishTo(issue)).rejects.toMatchObject({ code: 'STEP_FAILED' })
+    expect(await status()).toBe('saved')
+
+    commentFails = false
+    await publishTo(issue)
+    expect(await status()).toBe('published')
+
+    // Withdrawing the comment leaves only the local copy.
+    const index = (await store.get(id)).publish.findIndex((r) => r.mode === 'issue')
+    await publisher.revert(id, index, (await publisher.revertPlan(id, index)).planHash)
+    expect(await status()).toBe('saved')
+
+    await publisher.deleteExport(id, local!.exportId!)
+    expect(await status()).toBe('review')
+  })
+})

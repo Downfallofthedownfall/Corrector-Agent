@@ -64,7 +64,9 @@ type FeedbackTarget =
 
 type JobStatus =
   | 'draft' | 'queued' | 'running' | 'awaiting-input'
-  | 'review' | 'publishing' | 'published' | 'failed' | 'cancelled'
+  | 'review' | 'publishing' | 'saved' | 'published' | 'failed' | 'cancelled'
+// 发布或撤回后，状态由仍有效（未撤回）的 PublishRecord 决定：
+// 有任何 issue/pr 记录 → published；只有 gui（保存在本机）记录 → saved；都没有 → review
 
 type StageId =
   | 'intake' | 'extract' | 'structure' | 'solve'

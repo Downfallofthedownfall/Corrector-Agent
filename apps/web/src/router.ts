@@ -38,10 +38,10 @@ export function href(route: Route): string {
   }
 }
 
-/** The page a job opens on: the report while it waits for review, the publish page once published. */
+/** The page a job opens on: the report while it waits for review, the publish page once saved or published. */
 export function jobRoute(job: { id: string; status: string }): Route {
   if (job.status === 'review') return { name: 'report', id: job.id }
-  if (job.status === 'publishing' || job.status === 'published') return { name: 'publish', id: job.id }
+  if (job.status === 'publishing' || job.status === 'saved' || job.status === 'published') return { name: 'publish', id: job.id }
   return { name: 'run', id: job.id }
 }
 

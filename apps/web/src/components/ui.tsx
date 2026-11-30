@@ -84,6 +84,7 @@ const STATUS_TONE: Record<string, Tone> = {
   'awaiting-input': 'warn',
   review: 'accent',
   publishing: 'info',
+  saved: 'ok',
   published: 'ok',
   failed: 'bad',
   cancelled: 'neutral',
@@ -98,11 +99,11 @@ export function Pill({ children, tone = 'neutral', plain, pulse, testId }: { chi
 }
 
 /** Job status as a coloured, translated pill. */
-export function StatusPill({ status }: { status: string }) {
+export function StatusPill({ status, testId }: { status: string; testId?: string }) {
   const t = useT()
   const tone = STATUS_TONE[status] ?? 'neutral'
   return (
-    <Pill tone={tone} pulse={status === 'running' || status === 'publishing'}>
+    <Pill tone={tone} pulse={status === 'running' || status === 'publishing'} {...(testId ? { testId } : {})}>
       {t(`status.${status}` as UiKey)}
     </Pill>
   )

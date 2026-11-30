@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { EXPORT_ID, type Job, JobSchema, type JobStatus, type Report, ReportSchema } from '@corrector/core'
+import { EXPORT_ID, type Job, JobSchema, type JobStatus, type Report, ReportSchema, statusFromRecords } from '@corrector/core'
 import { withFileLock } from '@corrector/runner'
 import { ulid } from 'ulid'
 
@@ -116,8 +116,9 @@ export class JobStore {
 
   /**
    * Jobs left running, awaiting input or publishing by a process that is gone (a killed
-   * server, a closed desktop app) can never finish: mark runs failed and publishes back
-   * to review so they can be started again. Returns the ids that were reset.
+   * server, a closed desktop app) can never finish: mark runs failed and set publishes
+   * back to the status their earlier records give (usually review), so they can be
+   * started again. Returns the ids that were reset.
    */
   async recoverInterrupted(): Promise<string[]> {
     const reset: string[] = []
@@ -128,8 +129,9 @@ export class JobStore {
       const at = new Date().toISOString()
       await this.update(job.id, (j) => {
         if (j.status === 'publishing') {
+          // Records are only added once a publish finishes: the earlier ones decide.
           const { error: _e, ...rest } = j
-          return { ...rest, status: 'review' }
+          return { ...rest, status: statusFromRecords(j.publish) }
         }
         return {
           ...j,

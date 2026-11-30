@@ -12,12 +12,13 @@ import { useDocumentTitle } from '../lib/title.ts'
 import { href, jobRoute, navigate } from '../router.ts'
 import { toast, useUi } from '../state/ui.ts'
 
-type Filter = 'all' | 'active' | 'review' | 'published' | 'failed'
+type Filter = 'all' | 'active' | 'review' | 'saved' | 'published' | 'failed'
 
 const FILTERS: Record<Filter, (job: Job) => boolean> = {
   all: () => true,
   active: (j) => ACTIVE_STATUSES.has(j.status),
   review: (j) => j.status === 'review',
+  saved: (j) => j.status === 'saved',
   published: (j) => j.status === 'published',
   failed: (j) => j.status === 'failed' || j.status === 'cancelled',
 }

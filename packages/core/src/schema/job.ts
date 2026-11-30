@@ -84,6 +84,8 @@ export const JobStatusSchema = z.enum([
   'awaiting-input',
   'review',
   'publishing',
+  /** Only kept on this computer (GUI mode); nothing was sent anywhere. */
+  'saved',
   'published',
   'failed',
   'cancelled',
@@ -152,6 +154,16 @@ export const PublishRecordSchema = z.object({
   revertedAt: IsoDateTimeSchema.optional(),
 })
 export type PublishRecord = z.infer<typeof PublishRecordSchema>
+
+/**
+ * A job's status from its publish records: `published` while anything sent outside this
+ * computer is live, `saved` while only GUI copies kept on it are, `review` otherwise.
+ */
+export function statusFromRecords(records: readonly PublishRecord[]): 'published' | 'saved' | 'review' {
+  const live = records.filter((r) => !r.revertedAt)
+  if (live.some((r) => r.mode !== 'gui')) return 'published'
+  return live.length > 0 ? 'saved' : 'review'
+}
 
 export const JobSchema = z.object({
   version: z.literal(1),

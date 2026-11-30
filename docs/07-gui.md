@@ -117,7 +117,13 @@ stateDiagram-v2
   running --> cancelled: cancel
   review --> running: 重新运行某阶段
   review --> publishing: publish
-  publishing --> published
-  publishing --> review: 失败（可重试）
+  publishing --> published: 有 issue/pr 记录
+  publishing --> saved: 只保存在本机（gui）
+  publishing --> review: 失败且没有有效记录（可重试）
   published --> publishing: 再次发布（编辑）
+  saved --> publishing: 再保存一份或发到 GitHub
+  saved --> review: 删除全部本地副本
+  published --> review: 全部撤回
 ```
+
+失败或撤回后，状态按仍有效的发布记录决定（见 04 `JobStatus`），不会把已经发出去的任务显示成"待审阅"。

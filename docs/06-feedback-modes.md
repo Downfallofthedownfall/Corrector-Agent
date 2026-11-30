@@ -29,6 +29,7 @@
 - 在 GUI 里渲染报告（KaTeX），旁边是摘要（`summaryLang`）
 - 不提供下载。发布页上点"保存到本地"：后端按发布正文的规则渲染一次（过滤、@ 改写，不加隐藏标记），存进 Job 目录的 `exports/<exportId>.md`，并记一条 `PublishRecord { mode: 'gui', exportId }`
 - 保存的副本在发布记录里直接渲染查看，可复制 Markdown；"删除"会删掉这份文件（需二次确认，不可恢复），记录保留并标为已删除。没有其他有效记录时，Job 回到 `review`
+- 只做过本地保存的 Job 状态是 `saved`（"已保存到本地"），不是 `published`：什么都没离开本机。之后再发到 issue 或 PR，状态才变成 `published`
 - 不执行任何外部命令，也不用确认计划这一步（后端内部仍走计划和 `planHash` 校验）
 
 ---

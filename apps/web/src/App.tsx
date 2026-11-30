@@ -69,6 +69,7 @@ const DOT: Record<string, string> = {
   'awaiting-input': 'var(--warn)',
   review: 'var(--accent)',
   publishing: 'var(--info)',
+  saved: 'var(--ok)',
   published: 'var(--ok)',
   failed: 'var(--bad)',
 }

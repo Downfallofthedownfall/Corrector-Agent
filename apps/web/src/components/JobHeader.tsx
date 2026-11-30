@@ -53,7 +53,7 @@ export function JobHeader({
         title={job ? jobTitle(job) : id}
         subtitle={
           <>
-            {status ? <StatusPill status={status} /> : null}
+            {status ? <StatusPill status={status} testId="job-status" /> : null}
             {subtitle}
           </>
         }

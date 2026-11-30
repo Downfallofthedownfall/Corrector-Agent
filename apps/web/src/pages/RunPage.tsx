@@ -49,7 +49,7 @@ export function RunPage({ id }: { id: string }) {
   const stages = STAGE_IDS.map((sid) => live.stages[sid] ?? job?.stages.find((s) => s.id === sid) ?? { id: sid, status: 'pending' as const })
   const findings = Object.values(live.findings)
   const requests = Object.values(live.requests)
-  const hasReport = live.reportReady || status === 'review' || status === 'published'
+  const hasReport = live.reportReady || status === 'review' || status === 'saved' || status === 'published'
   const firstStart = stages.find((s) => s.startedAt)?.startedAt
   const lastEnd = running ? undefined : [...stages].reverse().find((s) => s.endedAt)?.endedAt
 

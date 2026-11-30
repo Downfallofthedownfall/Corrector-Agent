@@ -170,7 +170,10 @@ describe('job lifecycle over HTTP and WebSocket', () => {
     const published = await api<{ mode: string; exportId?: string }[]>('POST', `/api/jobs/${id}/publish`, { planHash: plan.data.planHash })
     expect(published.status).toBe(200)
     expect(published.data[0]!.mode).toBe('gui')
-    expect((await api<{ job: { status: string; publish: unknown[] } }>('GET', `/api/jobs/${id}`)).data.job.publish).toHaveLength(1)
+    const afterSave = (await api<{ job: { status: string; publish: unknown[] } }>('GET', `/api/jobs/${id}`)).data.job
+    expect(afterSave.publish).toHaveLength(1)
+    // Only kept on this computer: 'saved', not 'published'.
+    expect(afterSave.status).toBe('saved')
 
     // GUI mode keeps the rendered report in the job directory, readable through the API.
     const firstExport = published.data[0]!.exportId!
@@ -193,7 +196,7 @@ describe('job lifecycle over HTTP and WebSocket', () => {
     const plan2 = await api<{ planHash: string }>('POST', `/api/jobs/${id}/publish/plan`, { mode: 'gui' })
     const second = (await api<{ exportId?: string }[]>('POST', `/api/jobs/${id}/publish`, { planHash: plan2.data.planHash })).data[0]!.exportId!
     expect(second).not.toBe(firstExport)
-    expect((await api<{ job: { status: string } }>('GET', `/api/jobs/${id}`)).data.job.status).toBe('published')
+    expect((await api<{ job: { status: string } }>('GET', `/api/jobs/${id}`)).data.job.status).toBe('saved')
     const deleted = await api<{ exportId: string; revertedAt?: string }>('DELETE', `/api/jobs/${id}/exports/${second}`)
     expect(deleted.status).toBe(200)
     expect(deleted.data).toMatchObject({ exportId: second, revertedAt: expect.any(String) })

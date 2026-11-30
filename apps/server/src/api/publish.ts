@@ -6,7 +6,15 @@
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { type FeedbackTarget, FeedbackTargetSchema, type Job, type PublishPlan, PublishPlanSchema, type PublishRecord } from '@corrector/core'
+import {
+  type FeedbackTarget,
+  FeedbackTargetSchema,
+  type Job,
+  type PublishPlan,
+  PublishPlanSchema,
+  type PublishRecord,
+  statusFromRecords,
+} from '@corrector/core'
 import { defaultExec, type Exec, executePlan, planPublish, planRevert, PublishError, type PublishContext } from '@corrector/feedback'
 import type { ServerConfig } from '../config.ts'
 import type { JobStore } from '../jobs/store.ts'
@@ -90,13 +98,21 @@ export class PublishService {
         }
       } catch (error) {
         const partial = error instanceof PublishError ? error.records : []
-        await store.update(jobId, (j) => ({ ...j, status: 'review', publish: [...j.publish, ...partial] }))
-        void hub.emit(jobId, { type: 'job.status', status: 'review' })
+        // Earlier records and the steps that succeeded stay live: the status follows them.
+        const failed = await store.update(jobId, (j) => {
+          const publish = [...j.publish, ...partial]
+          return { ...j, status: statusFromRecords(publish), publish }
+        })
+        void hub.emit(jobId, { type: 'job.status', status: failed.status })
         if (partial.length > 0) void hub.emit(jobId, { type: 'publish.done', records: partial })
         throw error
       }
-      await store.update(jobId, (j) => ({ ...j, status: 'published', publish: [...j.publish, ...records] }))
-      void hub.emit(jobId, { type: 'job.status', status: 'published' })
+      // GUI-only saves are 'saved', not 'published': nothing left this computer.
+      const done = await store.update(jobId, (j) => {
+        const publish = [...j.publish, ...records]
+        return { ...j, status: statusFromRecords(publish), publish }
+      })
+      void hub.emit(jobId, { type: 'job.status', status: done.status })
       void hub.emit(jobId, { type: 'publish.done', records })
       return records
     } finally {
@@ -158,14 +174,13 @@ export class PublishService {
     }
   }
 
-  /** Mark a record withdrawn; with nothing left published the job goes back to review. */
+  /** Mark a record withdrawn; the status follows the records still live (saved, published or review). */
   private async markWithdrawn(jobId: string, index: number): Promise<PublishRecord> {
     const revertedAt = new Date().toISOString()
-    const updated = await this.deps.store.update(jobId, (j) => ({
-      ...j,
-      publish: j.publish.map((r, i) => (i === index ? { ...r, revertedAt } : r)),
-      status: j.publish.every((r, i) => i === index || r.revertedAt) ? 'review' : j.status,
-    }))
+    const updated = await this.deps.store.update(jobId, (j) => {
+      const publish = j.publish.map((r, i) => (i === index ? { ...r, revertedAt } : r))
+      return { ...j, publish, status: statusFromRecords(publish) }
+    })
     void this.deps.hub.emit(jobId, { type: 'job.status', status: updated.status })
     return updated.publish[index]!
   }
