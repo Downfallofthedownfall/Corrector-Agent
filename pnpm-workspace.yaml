@@ -15,3 +15,8 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - lucide-react@1.84.0
+
+# One zod for everything: dsh pins 4.6.6, and a second version made the hoisted
+# server deploy (desktop app, portable release) carry 67 nested copies (~56 000 files).
+overrides:
+  zod: 4.6.6

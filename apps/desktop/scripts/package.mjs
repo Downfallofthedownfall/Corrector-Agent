@@ -12,6 +12,8 @@
  * and resources/web/dist (the GUI). The server runs on Electron's own Node
  * (ELECTRON_RUN_AS_NODE), so no separate Node.js is shipped.
  *
+ * The server's dependencies are trimmed as described in scripts/deploy-server.mjs.
+ *
  * Usage: pnpm release:desktop [--keep-office] [--dir]
  *   --keep-office  keep dsh's LibreOffice kits (~335 MB), which grading does not use
  *   --dir          only build win-unpacked, no installer
@@ -22,6 +24,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Arch, build, Platform } from 'electron-builder'
+import { deployServer, pnpmCommand } from '../../../scripts/deploy-server.mjs'
 
 if (process.platform !== 'win32') {
   console.error('the desktop installer is built on Windows')
@@ -36,9 +39,7 @@ const output = join(root, 'release', 'desktop')
 const keepOffice = process.argv.includes('--keep-office')
 const dirOnly = process.argv.includes('--dir')
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', cwd: root, shell: false, ...opts })
-// pnpm as started by `pnpm release:desktop`: a native pnpm.exe, or a JS entry run by Node.
-const execpath = process.env.npm_execpath ?? ''
-const pnpm = /\.(c|m)?js$/i.test(execpath) ? [process.execPath, execpath] : [execpath || 'pnpm.exe']
+const pnpm = pnpmCommand()
 
 console.log(`\n== Building Corrector ${pkg.version} (desktop)`)
 rmSync(output, { recursive: true, force: true })
@@ -46,13 +47,7 @@ run(pnpm[0], [...pnpm.slice(1), 'build'])
 if (!existsSync(join(desktop, 'build', 'icon.png'))) run(process.execPath, [join(desktop, 'scripts', 'make-icon.mjs')])
 
 console.log('\n== Deploying the server with production dependencies')
-run(pnpm[0], [...pnpm.slice(1), '--filter', '@corrector/server', 'deploy', '--prod', '--config.node-linker=hoisted', join(stage, 'server')])
-for (const extra of ['pnpm-lock.yaml', 'pnpm-workspace.yaml']) rmSync(join(stage, 'server', extra), { force: true })
-if (!keepOffice) {
-  for (const name of ['libreoffice-kit-win32-x64', 'libreoffice-kit-wasm']) {
-    rmSync(join(stage, 'server', 'node_modules', '@deepseek-ai', name), { recursive: true, force: true })
-  }
-}
+deployServer({ root, target: join(stage, 'server'), keepOffice })
 cpSync(join(root, 'apps', 'web', 'dist'), join(stage, 'web', 'dist'), { recursive: true })
 
 // electron-builder's own 7za is a 32-bit build that crashes now and then on the ~96 000 files of the
@@ -90,6 +85,11 @@ await build({
     nodeGypRebuild: false,
     win: { icon: 'build/icon.png', executableName: 'Corrector' },
     nsis: {
+      // Unzip straight into the install folder. The default 7z payload is unpacked to %TEMP%
+      // first and then copied file by file, which doubles the work for ~20 000 files.
+      // Differential packages only matter for electron-updater, which the app does not use.
+      useZip: true,
+      differentialPackage: false,
       oneClick: false,
       perMachine: false,
       allowToChangeInstallationDirectory: true,

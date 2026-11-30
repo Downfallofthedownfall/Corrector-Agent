@@ -12,11 +12,13 @@
  *
  * Usage: pnpm release:win [--keep-office]   (Windows only)
  * --keep-office keeps dsh's LibreOffice kits (~335 MB), which grading does not use.
+ * The server's dependencies are trimmed as described in deploy-server.mjs.
  */
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { deployServer, pnpmCommand } from './deploy-server.mjs'
 
 if (process.platform !== 'win32') {
   console.error('release-win must run on Windows')
@@ -28,9 +30,7 @@ const name = `Corrector-${version}-win-x64`
 const out = join(root, 'release', name)
 const keepOffice = process.argv.includes('--keep-office')
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', cwd: root, shell: false, ...opts })
-// pnpm as started by `pnpm release:win`: a native pnpm.exe, or a JS entry run by Node.
-const execpath = process.env.npm_execpath ?? ''
-const pnpm = /\.(c|m)?js$/i.test(execpath) ? [process.execPath, execpath] : [execpath || 'pnpm.exe']
+const pnpm = pnpmCommand()
 
 console.log(`\n== Building ${name}`)
 rmSync(out, { recursive: true, force: true })
@@ -40,13 +40,7 @@ mkdirSync(join(out, 'runtime'), { recursive: true })
 run(pnpm[0], [...pnpm.slice(1), 'build'])
 
 console.log('\n== Deploying the server with production dependencies')
-run(pnpm[0], [...pnpm.slice(1), '--filter', '@corrector/server', 'deploy', '--prod', '--config.node-linker=hoisted', join(out, 'app', 'server')])
-for (const extra of ['pnpm-lock.yaml', 'pnpm-workspace.yaml']) rmSync(join(out, 'app', 'server', extra), { force: true })
-if (!keepOffice) {
-  for (const pkg of ['libreoffice-kit-win32-x64', 'libreoffice-kit-wasm']) {
-    rmSync(join(out, 'app', 'server', 'node_modules', '@deepseek-ai', pkg), { recursive: true, force: true })
-  }
-}
+deployServer({ root, target: join(out, 'app', 'server'), keepOffice })
 
 console.log('\n== Copying the GUI and the Node.js runtime')
 cpSync(join(root, 'apps', 'web', 'dist'), join(out, 'app', 'web', 'dist'), { recursive: true })

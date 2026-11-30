@@ -45,7 +45,7 @@ concurrency: 4                      # 并行渲染页数
 
 ## 桌面版（Windows）
 
-`Corrector-Setup-<版本>.exe` 是 Electron 桌面应用的安装程序（按用户安装，可选目录，建开始菜单和桌面快捷方式）。应用窗口里就是完整 GUI：后台服务由同一个 `Corrector.exe` 以 Node 模式启动，只监听 `127.0.0.1` 的随机端口，关窗即停止；渲染进程没有 Node 权限，外部链接（issue、PR）在默认浏览器打开。服务日志在 `%APPDATA%\Corrector\logs\server.log`（菜单「Help → Open server log」）。
+`Corrector-Setup-<版本>.exe` 是 Electron 桌面应用的安装程序（按用户安装，可选目录，建开始菜单和桌面快捷方式）。应用窗口里就是完整 GUI：后台服务由同一个 `Corrector.exe` 以 Node 模式启动，只监听 `127.0.0.1` 的随机端口，关窗即停止；渲染进程没有 Node 权限，外部链接（issue、PR）在默认浏览器打开。服务日志在 `%APPDATA%\Corrector\logs\server.log`（菜单「Help → Open server log」）。安装目录请用较短的路径（默认的 `%LOCALAPPDATA%\Programs\Corrector` 或 `D:\Corrector` 这类即可）：dsh 依赖里最深的文件路径有约 190 个字符，整条路径不能超过 Windows 的 260 字符上限。
 
 首次使用：在「设置」里填 DeepSeek API key；没有 Poppler 时关闭「模型直接看页面图像」并选 DeepSeek OCR；要发到 issue / PR 还需要装 GitHub CLI 并 `gh auth login`。
 
@@ -58,7 +58,7 @@ pnpm release:desktop [--dir]   # 安装程序 → release/desktop/；--dir 只�
 
 [Releases](https://github.com/Downfallofthedownfall/Corrector-Agent/releases) 里的 `Corrector-<版本>-win-x64.zip` 解压即用，自带 Node.js 运行时，不需要另装 Node 或 pnpm：双击 `Corrector.exe`，浏览器会打开 GUI；保持控制台窗口开着，关掉即停止。`Corrector.exe doctor`、`Corrector.exe run …` 等命令行用法同上。
 
-自己构建（需在 Windows 上）：`pnpm release:win`，输出到 `release/`。两种构建默认都去掉了 dsh 自带的 LibreOffice 组件（批改用不到；`--keep-office` 可保留）。
+自己构建（需在 Windows 上）：`pnpm release:win`，输出到 `release/`。两种构建都由 `scripts/deploy-server.mjs` 部署服务端依赖：去掉 dsh 自带的 LibreOffice 组件（批改用不到；`--keep-office` 可保留）、类型声明和 source map，约 2 万个文件。
 
 ## 开发
 
