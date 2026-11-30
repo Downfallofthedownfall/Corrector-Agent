@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs'
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { extname, join, resolve } from 'node:path'
 import {
+  EXPORT_ID,
   FeedbackTargetSchema,
   JobInputSchema,
   type Report,
@@ -354,6 +355,22 @@ export function createApp(deps: AppDeps): Hono {
     const body = z.object({ planHash: z.string().optional() }).parse(await c.req.json().catch(() => ({})))
     if (!body.planHash) return c.json(await publisher.revertPlan(c.req.param('id'), index))
     return c.json(await publisher.revert(c.req.param('id'), index, body.planHash))
+  })
+
+  // GUI mode keeps the rendered report in the job directory: read it, or delete it.
+  app.get('/api/jobs/:id/exports/:exportId', async (c) => {
+    const exportId = z.string().regex(EXPORT_ID).parse(c.req.param('exportId'))
+    const markdown = await store.readExport(c.req.param('id'), exportId)
+    if (markdown === null) return c.json({ error: { code: 'NOT_FOUND', message: 'no such export' } }, 404)
+    return c.json({ exportId, markdown })
+  })
+
+  app.delete('/api/jobs/:id/exports/:exportId', async (c) => {
+    const id = c.req.param('id')
+    const conflict = runConflict(c, id)
+    if (conflict) return conflict
+    const exportId = z.string().regex(EXPORT_ID).parse(c.req.param('exportId'))
+    return c.json(await publisher.deleteExport(id, exportId))
   })
 
   app.all('/api/*', (c) => c.json({ error: { code: 'NOT_FOUND', message: 'no such endpoint' } }, 404))

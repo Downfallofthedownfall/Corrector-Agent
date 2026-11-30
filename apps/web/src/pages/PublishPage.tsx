@@ -1,6 +1,6 @@
-import { renderReport, type FeedbackTarget } from '@corrector/core'
+import type { FeedbackTarget } from '@corrector/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Download, ExternalLink, FileJson, History, ListChecks, Send, Target, Terminal, Undo2 } from 'lucide-react'
+import { Copy, ExternalLink, Eye, EyeOff, History, ListChecks, Save, Send, Target, Terminal, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api/client.ts'
 import { useJobEvents } from '../api/events.ts'
@@ -105,13 +105,63 @@ function RevertButton({ jobId, index }: { jobId: string; index: number }) {
   )
 }
 
-function download(name: string, content: string, type: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+/** A GUI export kept on this computer, rendered in the app. */
+function ExportView({ jobId, exportId }: { jobId: string; exportId: string }) {
+  const t = useT()
+  const saved = useQuery({
+    queryKey: ['export', jobId, exportId],
+    queryFn: () => api<{ exportId: string; markdown: string }>('GET', `/api/jobs/${jobId}/exports/${exportId}`),
+    staleTime: Infinity,
+  })
+  if (saved.error) return <ErrorBox error={saved.error} />
+  if (!saved.data) return <Skeleton count={3} />
+  const { markdown } = saved.data
+  return (
+    <div className="export-view" data-testid="export-view">
+      <div className="actions">
+        <Button kind="ghost" size="sm" icon={Copy} onClick={() => void navigator.clipboard.writeText(markdown).then(() => toast('ok', t('common.copied')))}>
+          {t('publish.copy')}
+        </Button>
+      </div>
+      <Markdown>{markdown}</Markdown>
+    </div>
+  )
+}
+
+function DeleteExportButton({ jobId, exportId, onDeleted }: { jobId: string; exportId: string; onDeleted: () => void }) {
+  const t = useT()
+  const qc = useQueryClient()
+  const [confirm, setConfirm] = useState(false)
+  const remove = useMutation({
+    mutationFn: () => api<PublishRecord>('DELETE', `/api/jobs/${jobId}/exports/${exportId}`),
+    onSuccess: () => {
+      setConfirm(false)
+      onDeleted()
+      toast('ok', t('publish.exportDeletedToast'))
+      qc.removeQueries({ queryKey: ['export', jobId, exportId] })
+      void qc.invalidateQueries({ queryKey: ['job', jobId] })
+      void qc.invalidateQueries({ queryKey: ['jobs'] })
+    },
+  })
+  return (
+    <>
+      <Button kind="ghost" size="sm" icon={Trash2} onClick={() => setConfirm(true)} testId="export-delete">
+        {t('common.delete')}
+      </Button>
+      {confirm ? (
+        <Dialog title={t('publish.exportDeleteConfirm')} icon={Trash2} onClose={() => setConfirm(false)} testId="export-delete-dialog">
+          <p className="muted">{t('publish.exportDeleteHint')}</p>
+          <ErrorBox error={remove.error} />
+          <div className="actions">
+            <Button onClick={() => setConfirm(false)}>{t('common.cancel')}</Button>
+            <Button kind="danger" icon={Trash2} onClick={() => remove.mutate()} disabled={remove.isPending} testId="export-delete-final">
+              {t('common.delete')}
+            </Button>
+          </div>
+        </Dialog>
+      ) : null}
+    </>
+  )
 }
 
 export function PublishPage({ id }: { id: string }) {
@@ -143,6 +193,20 @@ export function PublishPage({ id }: { id: string }) {
       setNotice(null)
     },
   })
+  // GUI mode writes nothing outside this computer: plan and save in one step, then show it.
+  const [openExport, setOpenExport] = useState<string | null>(null)
+  const saveLocal = useMutation({
+    mutationFn: async () => {
+      const p = await api<PublishPlan>('POST', `/api/jobs/${id}/publish/plan`, { mode: 'gui' })
+      return api<PublishRecord[]>('POST', `/api/jobs/${id}/publish`, { planHash: p.planHash })
+    },
+    onSuccess: (records) => {
+      toast('ok', t('publish.savedToast'))
+      setOpenExport(records.find((r) => r.exportId)?.exportId ?? null)
+      void qc.invalidateQueries({ queryKey: ['job', id] })
+      void qc.invalidateQueries({ queryKey: ['jobs'] })
+    },
+  })
   const publish = useMutation({
     mutationFn: (hash: string) => api<PublishRecord[]>('POST', `/api/jobs/${id}/publish`, { planHash: hash }),
     onSuccess: () => {
@@ -171,9 +235,6 @@ export function PublishPage({ id }: { id: string }) {
       </div>
     )
   }
-  const markdown = renderReport(report.data.report, { mode: 'gui', options: job.input.options }).markdown
-  const reportLang = report.data.report.lang
-
   return (
     <div className="page">
       <JobHeader id={id} job={job} current="publish" status={job.status} subtitle={<span className="muted small">{t('publish.subtitle')}</span>} />
@@ -187,25 +248,26 @@ export function PublishPage({ id }: { id: string }) {
           github={job.input.repo.kind === 'github'}
           defaults={job.input.priorReview?.kind === 'issue' ? { issue: job.input.priorReview.number } : {}}
         />
-        <div className="actions" style={{ marginTop: '1rem' }}>
-          {target.mode === 'gui' ? (
-            <>
-              <Button icon={Copy} onClick={() => void navigator.clipboard.writeText(markdown).then(() => toast('ok', t('common.copied')))}>
-                {t('publish.copy')}
+        {target.mode === 'gui' ? (
+          <>
+            <p className="muted small" style={{ margin: '1rem 0 0' }}>
+              {t('publish.localNote')}
+            </p>
+            <div className="actions" style={{ marginTop: '0.75rem' }}>
+              <Button kind="primary" icon={Save} onClick={() => saveLocal.mutate()} disabled={saveLocal.isPending} testId="save-local">
+                {t('publish.saveLocal')}
               </Button>
-              <Button icon={Download} onClick={() => download(`report.${reportLang}.md`, markdown, 'text/markdown')}>
-                {t('publish.download', { lang: reportLang })}
-              </Button>
-              <Button icon={FileJson} onClick={() => download('report.json', JSON.stringify(report.data.report, null, 2), 'application/json')}>
-                {t('publish.downloadJson')}
-              </Button>
-            </>
-          ) : null}
-          <Button kind="primary" icon={ListChecks} onClick={() => makePlan.mutate(target)} disabled={makePlan.isPending || targetProblem(target) !== null} testId="make-plan">
-            {t('publish.plan')}
-          </Button>
-        </div>
+            </div>
+          </>
+        ) : (
+          <div className="actions" style={{ marginTop: '1rem' }}>
+            <Button kind="primary" icon={ListChecks} onClick={() => makePlan.mutate(target)} disabled={makePlan.isPending || targetProblem(target) !== null} testId="make-plan">
+              {t('publish.plan')}
+            </Button>
+          </div>
+        )}
       </Card>
+      <ErrorBox error={saveLocal.error} />
       {notice ? <Callout tone="warn">{notice}</Callout> : null}
       <ErrorBox error={makePlan.error ?? (publish.error instanceof ApiError && publish.error.code === 'PLAN_MISMATCH' ? null : publish.error)} />
       {live.publishProgress ? (
@@ -248,8 +310,10 @@ export function PublishPage({ id }: { id: string }) {
         {job.publish.length === 0 ? <p className="muted small" style={{ margin: 0 }}>{t('publish.empty')}</p> : null}
         <ul className="records">
           {job.publish.map((r, i) => (
-            <li key={`${r.at}-${i}`}>
-              <Pill tone={r.revertedAt ? 'neutral' : 'ok'}>{r.revertedAt ? t('publish.reverted') : t(`publish.mode.${r.mode}`)}</Pill>
+            <li key={`${r.at}-${i}`} data-testid={r.exportId ? `export-${r.exportId}` : undefined}>
+              <Pill tone={r.revertedAt ? 'neutral' : 'ok'}>
+                {r.revertedAt ? t(r.mode === 'gui' ? 'publish.exportDeleted' : 'publish.reverted') : t(`publish.mode.${r.mode}`)}
+              </Pill>
               {r.url ? (
                 <a href={r.url} target="_blank" rel="noreferrer" data-testid="record-link" className="row center" style={{ gap: '0.3rem' }}>
                   {r.url}
@@ -266,6 +330,21 @@ export function PublishPage({ id }: { id: string }) {
               </span>
               <span className="spacer" />
               {!r.revertedAt && r.mode !== 'gui' ? <RevertButton jobId={id} index={i} /> : null}
+              {!r.revertedAt && r.exportId ? (
+                <>
+                  <Button
+                    kind="ghost"
+                    size="sm"
+                    icon={openExport === r.exportId ? EyeOff : Eye}
+                    onClick={() => setOpenExport(openExport === r.exportId ? null : r.exportId!)}
+                    testId="export-toggle"
+                  >
+                    {t(openExport === r.exportId ? 'publish.hide' : 'publish.view')}
+                  </Button>
+                  <DeleteExportButton jobId={id} exportId={r.exportId} onDeleted={() => setOpenExport((open) => (open === r.exportId ? null : open))} />
+                </>
+              ) : null}
+              {!r.revertedAt && r.exportId && openExport === r.exportId ? <ExportView jobId={id} exportId={r.exportId} /> : null}
             </li>
           ))}
         </ul>

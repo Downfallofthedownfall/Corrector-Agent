@@ -87,4 +87,23 @@ test('grades, reviews and publishes a job through the GUI', async ({ page }) => 
   await page.getByTestId('publish-check').check()
   await page.getByTestId('publish-final').click()
   await expect(page.getByTestId('record-link')).toHaveAttribute('href', /issues\/9#issuecomment-\d+/)
+
+  // 5. GUI mode: no download — save on this computer, read it rendered in the app, delete it.
+  await page.getByText('GUI only', { exact: true }).click()
+  await expect(page.getByTestId('make-plan')).toBeHidden()
+  await page.getByTestId('save-local').click()
+  const saved = page.getByTestId('export-view')
+  await expect(saved).toContainText('Kraft um Faktor 10 falsch')
+  await expect(saved.locator('.katex').first()).toBeVisible()
+  await page.getByTestId('export-toggle').click()
+  await expect(saved).toBeHidden()
+  await page.getByTestId('export-toggle').click()
+  await expect(saved).toBeVisible()
+  await page.getByTestId('export-delete').click()
+  await page.getByTestId('export-delete-final').click()
+  await expect(saved).toBeHidden()
+  await expect(page.getByTestId('export-toggle')).toBeHidden()
+  await expect(page.getByTestId('records')).toContainText('deleted')
+  // The issue comment is still published.
+  await expect(page.getByTestId('record-link')).toBeVisible()
 })

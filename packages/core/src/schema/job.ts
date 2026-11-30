@@ -130,6 +130,9 @@ export const PriorReviewSnapshotSchema = z.object({
 })
 export type PriorReviewSnapshot = z.infer<typeof PriorReviewSnapshotSchema>
 
+/** Id of a GUI export: a ULID, also its file name under the job's exports/ directory. */
+export const EXPORT_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/
+
 export const PublishRecordSchema = z.object({
   at: IsoDateTimeSchema,
   mode: FeedbackModeSchema,
@@ -140,6 +143,8 @@ export const PublishRecordSchema = z.object({
   branch: z.string().optional(),
   /** Pull request review id (inline review mode). */
   reviewId: z.string().optional(),
+  /** GUI mode: the copy kept in the job directory (exports/<exportId>.md). */
+  exportId: z.string().regex(EXPORT_ID).optional(),
   /** Part of a split body. */
   part: z.object({ index: z.number().int().min(1), total: z.number().int().min(1) }).optional(),
   bodySha256: z.string(),

@@ -255,7 +255,9 @@ interface PublishRecord {
   commentId?: string
   prNumber?: number
   branch?: string
+  exportId?: string          // gui 模式：保存在 Job 目录 exports/<exportId>.md 的渲染副本（ULID）
   bodySha256: string
   planHash: string
+  revertedAt?: string        // 已撤回；gui 模式表示副本已删除
 }
 ```

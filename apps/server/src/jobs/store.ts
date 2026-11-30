@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { type Job, JobSchema, type JobStatus, type Report, ReportSchema } from '@corrector/core'
+import { dirname, join } from 'node:path'
+import { EXPORT_ID, type Job, JobSchema, type JobStatus, type Report, ReportSchema } from '@corrector/core'
 import { withFileLock } from '@corrector/runner'
 import { ulid } from 'ulid'
 
@@ -141,6 +141,30 @@ export class JobStore {
       reset.push(job.id)
     }
     return reset
+  }
+
+  /** A GUI export: the rendered report kept in the job directory (docs/06 mode 1). */
+  exportFile(id: string, exportId: string): string {
+    if (!EXPORT_ID.test(exportId)) throw new Error(`invalid export id '${exportId}'`)
+    return join(this.dir(id), 'exports', `${exportId}.md`)
+  }
+
+  /** Keep a rendered report in the job directory; returns its export id. */
+  async saveExport(id: string, markdown: string): Promise<string> {
+    const exportId = ulid()
+    const file = this.exportFile(id, exportId)
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, markdown, 'utf8')
+    return exportId
+  }
+
+  async readExport(id: string, exportId: string): Promise<string | null> {
+    const file = this.exportFile(id, exportId)
+    return existsSync(file) ? readFile(file, 'utf8') : null
+  }
+
+  async removeExport(id: string, exportId: string): Promise<void> {
+    await rm(this.exportFile(id, exportId), { force: true })
   }
 
   async remove(id: string): Promise<void> {

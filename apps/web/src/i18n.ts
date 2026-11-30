@@ -193,8 +193,23 @@ const strings = {
   'publish.reverted': { en: 'withdrawn', de: 'zurückgezogen', zh: '已撤回' },
   'publish.stale': { en: 'The plan changed. Review the refreshed plan and confirm again.', de: 'Der Plan hat sich geändert. Bitte neu prüfen und bestätigen.', zh: '计划已变化，请检查刷新后的计划并重新确认。' },
   'publish.copy': { en: 'Copy Markdown', de: 'Markdown kopieren', zh: '复制 Markdown' },
-  'publish.download': { en: 'Download report.{lang}.md', de: 'report.{lang}.md herunterladen', zh: '下载 report.{lang}.md' },
-  'publish.downloadJson': { en: 'Download report.json', de: 'report.json herunterladen', zh: '下载 report.json' },
+  'publish.saveLocal': { en: 'Save on this computer', de: 'Auf diesem Rechner speichern', zh: '保存到本地' },
+  'publish.savedToast': { en: 'Saved on this computer', de: 'Auf diesem Rechner gespeichert', zh: '已保存到本地' },
+  'publish.localNote': {
+    en: 'The rendered report is kept in this job on this computer. View or delete saved copies in the history below. No external command runs.',
+    de: 'Der gerenderte Bericht wird in diesem Auftrag auf diesem Rechner gespeichert. Gespeicherte Kopien unten im Verlauf ansehen oder löschen. Es läuft kein externer Befehl.',
+    zh: '渲染好的报告保存在本机的这个任务里，可在下方记录中查看或删除。不执行任何外部命令。',
+  },
+  'publish.view': { en: 'View', de: 'Ansehen', zh: '查看' },
+  'publish.hide': { en: 'Hide', de: 'Ausblenden', zh: '收起' },
+  'publish.exportDeleteConfirm': { en: 'Delete this saved report?', de: 'Diesen gespeicherten Bericht löschen?', zh: '删除这份本地报告？' },
+  'publish.exportDeleteHint': {
+    en: 'The copy is removed from this computer and cannot be restored. The report itself stays; you can save it again.',
+    de: 'Die Kopie wird von diesem Rechner entfernt und kann nicht wiederhergestellt werden. Der Bericht selbst bleibt; du kannst ihn erneut speichern.',
+    zh: '这份副本会从本机删除，无法恢复。报告本身不受影响，可以重新保存。',
+  },
+  'publish.exportDeleted': { en: 'deleted', de: 'gelöscht', zh: '已删除' },
+  'publish.exportDeletedToast': { en: 'Saved report deleted', de: 'Gespeicherter Bericht gelöscht', zh: '本地报告已删除' },
   'publish.copied': { en: 'Copied', de: 'Kopiert', zh: '已复制' },
   'publish.subtitle': {
     en: 'Nothing leaves this computer until you confirm the exact commands below.',
@@ -287,7 +302,7 @@ const strings = {
   'new.review.feedback': { en: 'Feedback', de: 'Rückmeldung', zh: '反馈' },
   'new.review.languages': { en: 'Languages', de: 'Sprachen', zh: '语言' },
 
-  'mode.guiDesc': { en: 'Review here, copy or download the Markdown', de: 'Hier prüfen, Markdown kopieren oder laden', zh: '在此审阅，复制或下载 Markdown' },
+  'mode.guiDesc': { en: 'Render it here and keep it on this computer', de: 'Hier anzeigen und auf diesem Rechner behalten', zh: '在应用内渲染，保存在本机' },
   'mode.issueCommentDesc': { en: 'Post the report under an existing issue', de: 'Bericht unter ein bestehendes Issue setzen', zh: '把报告发到已有 issue 下' },
   'mode.issueCreateDesc': { en: 'Open a new issue with the report', de: 'Neues Issue mit dem Bericht anlegen', zh: '新建一个包含报告的 issue' },
   'mode.prNewDesc': { en: 'Commit the review file on a branch and open a PR', de: 'Review-Datei auf einem Branch committen und PR öffnen', zh: '在新分支提交批改文件并开 PR' },
@@ -338,7 +353,7 @@ const strings = {
     zh: '确定重新运行批改吗？新报告会取代当前报告，包括你做的修改。',
   },
   'health.details': { en: 'Details', de: 'Details', zh: '详情' },
-  'publish.mode.gui': { en: 'GUI', de: 'GUI', zh: 'GUI' },
+  'publish.mode.gui': { en: 'Local', de: 'Lokal', zh: '本地' },
   'publish.mode.issue': { en: 'Issue', de: 'Issue', zh: 'issue' },
   'publish.mode.pr': { en: 'PR', de: 'PR', zh: 'PR' },
 

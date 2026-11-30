@@ -74,6 +74,8 @@
 | `POST` | `/api/jobs/:id/publish/plan` | body 为 `FeedbackTarget`，返回 `PublishPlan` |
 | `POST` | `/api/jobs/:id/publish` | `{ planHash }`，返回 `PublishRecord[]` |
 | `POST` | `/api/jobs/:id/publish/:recordIndex/revert` | 撤回 |
+| `GET` | `/api/jobs/:id/exports/:exportId` | gui 模式保存在本机的报告副本，返回 `{ exportId, markdown }` |
+| `DELETE` | `/api/jobs/:id/exports/:exportId` | 删除该副本，对应记录标为已撤回，返回 `PublishRecord` |
 
 ### WebSocket：`/api/jobs/:id/events`
 

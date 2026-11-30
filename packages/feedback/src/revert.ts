@@ -9,7 +9,7 @@ const ReviewCommentsSchema = z.array(z.object({ id: z.number() }))
 export async function planRevert(record: PublishRecord, ctx: PublishContext): Promise<PublishPlan> {
   if (record.revertedAt) throw new PublishError('this record was already withdrawn', 'NOTHING_TO_REVERT')
   if (record.mode === 'gui') {
-    return finishPlan({ mode: 'gui', targetLabel: 'GUI export (nothing to withdraw)', bodyMarkdown: '', steps: [], warnings: [] })
+    return finishPlan({ mode: 'gui', targetLabel: 'Delete the copy saved on this computer (no external command)', bodyMarkdown: '', steps: [], warnings: [] })
   }
   const { slug } = githubRepo(ctx)
   if (record.mode === 'issue' && record.commentId) {

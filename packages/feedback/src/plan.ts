@@ -42,7 +42,7 @@ function planGui(report: Report, ctx: PublishContext): PublishPlan {
   const rendered = renderReport(report, { mode: 'gui', options: ctx.job.input.options })
   return finishPlan({
     mode: 'gui',
-    targetLabel: 'GUI export (no external command)',
+    targetLabel: 'Saved on this computer (no external command)',
     bodyMarkdown: rendered.markdown,
     steps: [],
     warnings: mentionWarning(rendered.rewrittenMentions),

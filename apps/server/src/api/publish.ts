@@ -83,6 +83,11 @@ export class PublishService {
         records = await executePlan(fresh, planHash, ctx, {
           onProgress: (step, total, description) => void hub.emit(jobId, { type: 'publish.progress', step, total, description }),
         })
+        if (fresh.mode === 'gui') {
+          // GUI mode keeps the rendered report on this computer, viewable and deletable in the GUI.
+          const exportId = await store.saveExport(jobId, fresh.bodyMarkdown)
+          records = records.map((r) => (r.mode === 'gui' ? { ...r, exportId } : r))
+        }
       } catch (error) {
         const partial = error instanceof PublishError ? error.records : []
         await store.update(jobId, (j) => ({ ...j, status: 'review', publish: [...j.publish, ...partial] }))
@@ -130,6 +135,31 @@ export class PublishService {
       throw new PublishError('the withdrawal plan is out of date; confirm again', 'PLAN_MISMATCH')
     }
     await executePlan(fresh, planHash, ctx)
+    if (record.exportId) await this.deps.store.removeExport(jobId, record.exportId)
+    return this.markWithdrawn(jobId, index)
+  }
+
+  /**
+   * Delete a GUI export kept on this computer: the file goes, the record stays in the
+   * history marked as withdrawn (records are addressed by index, so none is removed).
+   */
+  async deleteExport(jobId: string, exportId: string): Promise<PublishRecord> {
+    if (this.busy.has(jobId)) throw new PublishError('a publish or withdrawal for this job is already running', 'STEP_FAILED')
+    this.busy.add(jobId)
+    try {
+      const job = await this.deps.store.get(jobId)
+      const index = job.publish.findIndex((r) => r.mode === 'gui' && r.exportId === exportId)
+      if (index < 0) throw new PublishError(`no export ${exportId}`, 'NOT_FOUND')
+      await this.deps.store.removeExport(jobId, exportId)
+      if (job.publish[index]!.revertedAt) return job.publish[index]!
+      return await this.markWithdrawn(jobId, index)
+    } finally {
+      this.busy.delete(jobId)
+    }
+  }
+
+  /** Mark a record withdrawn; with nothing left published the job goes back to review. */
+  private async markWithdrawn(jobId: string, index: number): Promise<PublishRecord> {
     const revertedAt = new Date().toISOString()
     const updated = await this.deps.store.update(jobId, (j) => ({
       ...j,

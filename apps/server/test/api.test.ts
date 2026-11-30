@@ -167,15 +167,44 @@ describe('job lifecycle over HTTP and WebSocket', () => {
     expect(plan.status).toBe(200)
     expect(plan.data.bodyMarkdown).toContain('Bearbeiteter Titel')
     expect((await api('POST', `/api/jobs/${id}/publish`, { planHash: 'wrong' })).status).toBe(409)
-    const published = await api<{ mode: string }[]>('POST', `/api/jobs/${id}/publish`, { planHash: plan.data.planHash })
+    const published = await api<{ mode: string; exportId?: string }[]>('POST', `/api/jobs/${id}/publish`, { planHash: plan.data.planHash })
     expect(published.status).toBe(200)
     expect(published.data[0]!.mode).toBe('gui')
     expect((await api<{ job: { status: string; publish: unknown[] } }>('GET', `/api/jobs/${id}`)).data.job.publish).toHaveLength(1)
 
+    // GUI mode keeps the rendered report in the job directory, readable through the API.
+    const firstExport = published.data[0]!.exportId!
+    expect(firstExport).toMatch(/^[0-9A-Z]{26}$/)
+    const saved = await api<{ exportId: string; markdown: string }>('GET', `/api/jobs/${id}/exports/${firstExport}`)
+    expect(saved.status).toBe(200)
+    expect(saved.data.markdown).toBe(plan.data.bodyMarkdown)
+    expect(existsSync(join(testConfig.jobsRoot, id, 'exports', `${firstExport}.md`))).toBe(true)
+    expect((await api('GET', `/api/jobs/${id}/exports/not-an-id`)).status).toBe(400)
+    expect((await api('GET', `/api/jobs/${id}/exports/${'0'.repeat(26)}`)).status).toBe(404)
+
+    // Withdrawing a GUI record deletes its saved copy.
     const revertPlan = await api<{ planHash: string; steps: unknown[] }>('POST', `/api/jobs/${id}/publish/0/revert`, {})
     expect(revertPlan.data.steps).toEqual([])
     const reverted = await api<{ revertedAt?: string }>('POST', `/api/jobs/${id}/publish/0/revert`, { planHash: revertPlan.data.planHash })
     expect(reverted.data.revertedAt).toBeTruthy()
+    expect((await api('GET', `/api/jobs/${id}/exports/${firstExport}`)).status).toBe(404)
+
+    // Saved copies are deleted from the GUI: the record stays, marked withdrawn, and the job is back in review.
+    const plan2 = await api<{ planHash: string }>('POST', `/api/jobs/${id}/publish/plan`, { mode: 'gui' })
+    const second = (await api<{ exportId?: string }[]>('POST', `/api/jobs/${id}/publish`, { planHash: plan2.data.planHash })).data[0]!.exportId!
+    expect(second).not.toBe(firstExport)
+    expect((await api<{ job: { status: string } }>('GET', `/api/jobs/${id}`)).data.job.status).toBe('published')
+    const deleted = await api<{ exportId: string; revertedAt?: string }>('DELETE', `/api/jobs/${id}/exports/${second}`)
+    expect(deleted.status).toBe(200)
+    expect(deleted.data).toMatchObject({ exportId: second, revertedAt: expect.any(String) })
+    expect((await api('GET', `/api/jobs/${id}/exports/${second}`)).status).toBe(404)
+    const afterDelete = (await api<{ job: { status: string; publish: { revertedAt?: string }[] } }>('GET', `/api/jobs/${id}`)).data.job
+    expect(afterDelete.status).toBe('review')
+    expect(afterDelete.publish).toHaveLength(2)
+    expect(afterDelete.publish.every((r) => r.revertedAt)).toBe(true)
+    // Deleting again changes nothing; an unknown export is not found.
+    expect((await api('DELETE', `/api/jobs/${id}/exports/${second}`)).status).toBe(200)
+    expect((await api<{ error: { code: string } }>('DELETE', `/api/jobs/${id}/exports/${'0'.repeat(26)}`)).data.error.code).toBe('NOT_FOUND')
 
     const removed = await api<{ removed: string[] }>('DELETE', `/api/jobs/${id}`)
     expect(removed.status).toBe(200)

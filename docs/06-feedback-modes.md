@@ -27,8 +27,9 @@
 ## 模式 1：`gui`
 
 - 在 GUI 里渲染报告（KaTeX），旁边是摘要（`summaryLang`）
-- 操作：复制 Markdown、下载 `report.<lang>.md`、下载 `report.json`
-- 不执行任何外部命令；可在 Job 里记一条 `PublishRecord { mode: 'gui' }`，表示"已导出"
+- 不提供下载。发布页上点"保存到本地"：后端按发布正文的规则渲染一次（过滤、@ 改写，不加隐藏标记），存进 Job 目录的 `exports/<exportId>.md`，并记一条 `PublishRecord { mode: 'gui', exportId }`
+- 保存的副本在发布记录里直接渲染查看，可复制 Markdown；"删除"会删掉这份文件（需二次确认，不可恢复），记录保留并标为已删除。没有其他有效记录时，Job 回到 `review`
+- 不执行任何外部命令，也不用确认计划这一步（后端内部仍走计划和 `planHash` 校验）
 
 ---
 

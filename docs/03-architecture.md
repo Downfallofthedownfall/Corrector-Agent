@@ -195,6 +195,7 @@ corrector-agent/
    ├─ report.json           # 最终报告（GUI 编辑后另存为 report.edited.json）
    ├─ report.<lang>.md
    ├─ summary.<lang>.md
+   ├─ exports/<exportId>.md # gui 模式"保存到本地"的渲染副本，可在 GUI 里查看、删除
    └─ publish.json          # 发布记录（URL、评论 id、分支、时间）
 ```
 
