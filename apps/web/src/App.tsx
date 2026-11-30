@@ -12,21 +12,24 @@ import { PublishPage } from './pages/PublishPage.tsx'
 import { ReportPage } from './pages/ReportPage.tsx'
 import { RunPage } from './pages/RunPage.tsx'
 import { SettingsPage } from './pages/SettingsPage.tsx'
-import { href, type Route, useRoute } from './router.ts'
+import { href, jobRoute, type Route, useRoute } from './router.ts'
 import { type Theme, useUi } from './state/ui.ts'
 
 const healthQuery = { queryKey: ['health'], queryFn: () => api<HealthResponse>('GET', '/api/health'), staleTime: 60_000 }
 
-function HealthBanner() {
+/** One line naming what is missing; the hints fold out. The settings page shows the full check instead. */
+function HealthBanner({ route }: { route: Route }) {
   const t = useT()
   const health = useQuery(healthQuery)
   const missing = health.data?.tools.filter((x) => !x.ok && !x.optional) ?? []
-  if (missing.length === 0) return null
+  if (missing.length === 0 || route.name === 'settings') return null
   return (
-    <div className="banner warn" role="alert">
+    <div className="banner warn" role="alert" data-testid="health-banner">
       <TriangleAlert size={18} aria-hidden />
-      <div>
-        <strong>{t('health.missing')}</strong>
+      <details className="banner-details">
+        <summary>
+          <strong>{t('health.missing')}</strong> {missing.map((m) => m.name).join(', ')} <span className="banner-more">{t('health.details')}</span>
+        </summary>
         <ul>
           {missing.map((m) => (
             <li key={m.name}>
@@ -35,7 +38,7 @@ function HealthBanner() {
             </li>
           ))}
         </ul>
-      </div>
+      </details>
       <a className="btn btn-sm" href={href({ name: 'settings' })}>
         {t('nav.settings')}
       </a>
@@ -110,7 +113,7 @@ function Sidebar({ route }: { route: Route }) {
         <>
           <div className="sidebar-section">{t('nav.recent')}</div>
           {recent.map((job) => (
-            <a key={job.id} href={href({ name: 'run', id: job.id })} className={`nav-item small${jobId === job.id ? ' active' : ''}`} title={jobTitle(job)}>
+            <a key={job.id} href={href(jobRoute(job))} className={`nav-item small${jobId === job.id ? ' active' : ''}`} title={jobTitle(job)}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', background: DOT[job.status] ?? 'var(--border-strong)' }} aria-hidden />
               <span className="truncate">{jobTitle(job)}</span>
             </a>
@@ -155,7 +158,7 @@ export function App() {
       <Sidebar route={route} />
       <div className="main">
         <PrivacyNotice />
-        <HealthBanner />
+        <HealthBanner route={route} />
         <main>
           {route.name === 'jobs' ? <JobsPage /> : null}
           {route.name === 'new' ? <NewJobPage /> : null}

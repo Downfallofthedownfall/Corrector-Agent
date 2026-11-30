@@ -13,6 +13,9 @@ import { useT, type UiKey } from '../i18n.ts'
 import { duration } from '../lib/format.ts'
 import { href } from '../router.ts'
 
+/** Statuses the server accepts POST /run in (apps/server/src/api/app.ts). */
+const RUNNABLE = new Set(['draft', 'queued', 'review', 'failed', 'cancelled'])
+
 /** Re-render every second while something is running, for the elapsed times. */
 function useTick(active: boolean): number {
   const [now, setNow] = useState(Date.now())
@@ -41,6 +44,7 @@ export function RunPage({ id }: { id: string }) {
   const job = detail.data?.job
   const status = live.status ?? job?.status
   const running = status === 'running' || status === 'awaiting-input'
+  const runnable = status !== undefined && RUNNABLE.has(status)
   const now = useTick(running)
   const stages = STAGE_IDS.map((sid) => live.stages[sid] ?? job?.stages.find((s) => s.id === sid) ?? { id: sid, status: 'pending' as const })
   const findings = Object.values(live.findings)
@@ -82,17 +86,21 @@ export function RunPage({ id }: { id: string }) {
               <Button kind="danger" icon={Square} onClick={() => cancel.mutate()} testId="run-cancel">
                 {t('run.cancel')}
               </Button>
-            ) : (
+            ) : runnable ? (
               <Button
                 kind={hasReport ? 'secondary' : 'primary'}
-                icon={job && job.status !== 'draft' ? RotateCcw : Play}
-                onClick={() => start.mutate()}
+                icon={status !== 'draft' ? RotateCcw : Play}
+                onClick={() => {
+                  // A new run replaces the report and the edits made to it.
+                  if (hasReport && !window.confirm(t('run.restartConfirm'))) return
+                  start.mutate()
+                }}
                 disabled={start.isPending || !job}
                 testId="run-start"
               >
-                {job && job.status !== 'draft' ? t('run.restart') : t('run.start')}
+                {status !== 'draft' ? t('run.restart') : t('run.start')}
               </Button>
-            )}
+            ) : null}
             {hasReport ? (
               <a className="btn btn-primary" href={href({ name: 'report', id })} data-testid="to-report">
                 <FileText size={16} aria-hidden />

@@ -28,12 +28,21 @@ test('grades, reviews and publishes a job through the GUI', async ({ page }) => 
   await page.getByTestId('pick-assignment-Blatt03.pdf').click()
   await expect(page.getByTestId('selected-assignment')).toContainText('Ubungen/Physik/Blatt03.pdf')
   await page.getByTestId('wizard-next').click() // prior review
+  await page.getByText('From an issue').click()
+  // A number field can be cleared and retyped (it used to snap back to 1, giving "19").
+  const prior = page.getByTestId('prior-issue')
+  await prior.fill('')
+  await prior.pressSequentially('9')
+  await expect(prior).toHaveValue('9')
+  await expect(page.getByText('#9 Korrektur W45')).toBeVisible()
   await page.getByTestId('wizard-next').click() // subject & language
   await page.getByTestId('pack-select').selectOption('physics')
   await page.getByTestId('wizard-next').click() // feedback
   await page.getByText('Comment on issue').click()
-  await page.getByTestId('issue-number').fill('9')
+  // The issue that holds the prior review is the default target.
+  await expect(page.getByTestId('issue-number')).toHaveValue('9')
   await page.getByTestId('wizard-next').click() // advanced
+  await expect(page.getByTestId('review-feedback')).toHaveText('Comment on issue · #9')
   await page.getByTestId('wizard-create').click()
 
   // 2. Run with an approval request.
@@ -51,7 +60,19 @@ test('grades, reviews and publishes a job through the GUI', async ({ page }) => 
   await page.getByTestId('edit-f-001').click()
   await page.getByTestId('edit-title').fill('Kraft um Faktor 10 falsch')
   await page.getByTestId('edit-f-001').click()
-  await page.getByTestId('report-save').click()
+  await expect(page.getByTestId('save-state')).toHaveText('Unsaved changes')
+  // Leaving with unsaved edits asks first; staying keeps them.
+  const dialogs: string[] = []
+  page.once('dialog', (d) => {
+    dialogs.push(d.message())
+    void d.dismiss()
+  })
+  await page.getByRole('link', { name: 'Publish', exact: true }).click()
+  await expect.poll(() => dialogs.length).toBe(1)
+  expect(dialogs[0]).toContain('unsaved changes')
+  await expect(page).toHaveURL(/\/report$/)
+  await expect(page.getByTestId('save-state')).toHaveText('Unsaved changes')
+  await page.keyboard.press('Control+s')
   await expect(page.getByTestId('save-state')).toHaveText('Saved')
 
   // 4. Publish plan → confirm → result link.

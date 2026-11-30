@@ -44,7 +44,7 @@ const strings = {
   'common.none': { en: 'None', de: 'Keine', zh: '无' },
   'common.error': { en: 'Something went wrong', de: 'Etwas ist schiefgelaufen', zh: '出错了' },
   'common.page': { en: 'p. {n}', de: 'S. {n}', zh: '第 {n} 页' },
-  'health.missing': { en: 'Missing tools', de: 'Fehlende Werkzeuge', zh: '缺少工具' },
+  'health.missing': { en: 'Setup incomplete:', de: 'Einrichtung unvollständig:', zh: '环境未就绪：' },
   'privacy.notice': {
     en: 'Submissions stay on this computer, except that page images and text are sent to the configured model provider ({model}).',
     de: 'Abgaben bleiben auf diesem Rechner; nur Seitenbilder und Text gehen an den konfigurierten Modellanbieter ({model}).',
@@ -103,7 +103,7 @@ const strings = {
     de: 'Kursregeln können einen Hinweis auf KI-Unterstützung verlangen.',
     zh: '课程规定可能要求注明 AI 辅助。',
   },
-  'new.advanced.model': { en: 'Model: {model} (change in ~/.corrector/config.yaml)', de: 'Modell: {model} (in ~/.corrector/config.yaml ändern)', zh: '模型：{model}（在 ~/.corrector/config.yaml 中修改）' },
+  'new.advanced.model': { en: 'Model: {model}', de: 'Modell: {model}', zh: '模型：{model}' },
   'new.create': { en: 'Create job', de: 'Auftrag anlegen', zh: '创建任务' },
 
   'mode.gui': { en: 'GUI only', de: 'Nur GUI', zh: '仅 GUI' },
@@ -309,6 +309,38 @@ const strings = {
   'report.stat.verified': { en: 'verified', de: 'nachgerechnet', zh: '已核对' },
   'report.stat.hidden': { en: 'not published', de: 'nicht veröffentlicht', zh: '不发布' },
   'report.titleLabel': { en: 'Title', de: 'Titel', zh: '标题' },
+  'report.leaveConfirm': {
+    en: 'The report has unsaved changes. Leave and discard them?',
+    de: 'Der Bericht hat ungespeicherte Änderungen. Verlassen und verwerfen?',
+    zh: '报告有未保存的修改。确定离开并丢弃这些修改吗？',
+  },
+  'report.saveAndPublish': { en: 'Save and continue to publishing', de: 'Speichern und weiter zur Veröffentlichung', zh: '保存并前往发布' },
+  'report.saveShortcut': { en: 'Save (Ctrl+S)', de: 'Speichern (Strg+S)', zh: '保存（Ctrl+S）' },
+  'report.unreject': { en: 'Restore', de: 'Wiederherstellen', zh: '撤销拒绝' },
+
+  'new.leaveConfirm': {
+    en: 'Leave the wizard? The files and options you chose will be lost.',
+    de: 'Assistent verlassen? Die gewählten Dateien und Optionen gehen verloren.',
+    zh: '确定离开向导吗？已选择的文件和选项将会丢失。',
+  },
+  'new.repo.refetch': { en: 'The address changed. Fetch again to use it.', de: 'Die Adresse wurde geändert. Zum Übernehmen erneut abrufen.', zh: '地址已修改，请重新获取后再继续。' },
+  'new.advanced.changeModel': { en: 'Change in Settings', de: 'In den Einstellungen ändern', zh: '在设置中修改' },
+  'new.files.courseHint': {
+    en: 'With a course profile, the assignment sheet can be suggested from the submission path.',
+    de: 'Mit einem Kursprofil lässt sich das Aufgabenblatt aus dem Abgabepfad vorschlagen.',
+    zh: '选择课程配置后，可以根据提交文件的路径推荐作业单。',
+  },
+  'mode.titleRequired': { en: 'Enter a title for the new issue.', de: 'Titel für das neue Issue eingeben.', zh: '请填写新 issue 的标题。' },
+
+  'run.restartConfirm': {
+    en: 'Run the grading again? The new report replaces the current one, including your edits.',
+    de: 'Korrektur erneut ausführen? Der neue Bericht ersetzt den aktuellen samt deinen Änderungen.',
+    zh: '确定重新运行批改吗？新报告会取代当前报告，包括你做的修改。',
+  },
+  'health.details': { en: 'Details', de: 'Details', zh: '详情' },
+  'publish.mode.gui': { en: 'GUI', de: 'GUI', zh: 'GUI' },
+  'publish.mode.issue': { en: 'Issue', de: 'Issue', zh: 'issue' },
+  'publish.mode.pr': { en: 'PR', de: 'PR', zh: 'PR' },
 
   'settings.subtitle': { en: 'Stored in ~/.corrector on this computer.', de: 'Gespeichert in ~/.corrector auf diesem Rechner.', zh: '保存在本机 ~/.corrector 中。' },
   'settings.saved': { en: 'Settings saved', de: 'Einstellungen gespeichert', zh: '设置已保存' },

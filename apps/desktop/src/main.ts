@@ -138,7 +138,29 @@ function createWindow(): BrowserWindow {
       if (url.startsWith('https://')) void shell.openExternal(url)
     }
   })
+  // The GUI asks before a reload or close loses unsaved report edits (beforeunload);
+  // Electron shows no prompt of its own, so ask here. preventDefault() means "leave".
+  win.webContents.on('will-prevent-unload', (event) => {
+    const text = unloadText()
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'question',
+      buttons: [text.leave, text.stay],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Corrector',
+      message: text.message,
+    })
+    if (choice === 0) event.preventDefault()
+    else quitting = false
+  })
   return win
+}
+
+function unloadText(): { message: string; leave: string; stay: string } {
+  const locale = app.getLocale().toLowerCase()
+  if (locale.startsWith('de')) return { message: 'Ungespeicherte Änderungen verwerfen?', leave: 'Verwerfen', stay: 'Abbrechen' }
+  if (locale.startsWith('zh')) return { message: '放弃未保存的修改？', leave: '放弃修改', stay: '取消' }
+  return { message: 'Discard unsaved changes?', leave: 'Discard', stay: 'Cancel' }
 }
 
 function buildMenu(): void {
@@ -182,6 +204,11 @@ async function main(): Promise<void> {
     }
   })
   app.on('before-quit', () => {
+    quitting = true
+  })
+  // Stop the server only once every window has closed: a window may still keep the
+  // quit from happening (unsaved changes), and then the GUI needs its server.
+  app.on('will-quit', () => {
     quitting = true
     stopServer()
   })

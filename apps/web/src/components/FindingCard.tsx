@@ -134,7 +134,7 @@ export function FindingCard({ jobId, finding, onChange }: { jobId: string; findi
           {t('report.accept')}
         </Button>
         <Button kind="ghost" size="sm" icon={rejected ? Undo2 : X} onClick={() => onChange({ status: rejected ? 'proposed' : 'rejected' })} testId={`reject-${finding.id}`}>
-          {t('report.reject')}
+          {rejected ? t('report.unreject') : t('report.reject')}
         </Button>
         <Button kind="ghost" size="sm" icon={editing ? Check : Pencil} onClick={() => setEditing(!editing)} testId={`edit-${finding.id}`}>
           {editing ? t('report.done') : t('report.edit')}

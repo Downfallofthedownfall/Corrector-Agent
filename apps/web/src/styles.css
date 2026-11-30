@@ -313,6 +313,35 @@ svg.icon {
   margin-left: auto;
 }
 
+.banner-details {
+  min-width: 0;
+}
+
+.banner-details summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.banner-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.banner-more {
+  margin-left: 0.35rem;
+  font-size: 0.82rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  opacity: 0.85;
+}
+
+.banner-details[open] .banner-more {
+  display: none;
+}
+
+.field input[aria-invalid='true'] {
+  border-color: var(--warn);
+}
+
 .page {
   max-width: 1320px;
   margin: 0 auto;

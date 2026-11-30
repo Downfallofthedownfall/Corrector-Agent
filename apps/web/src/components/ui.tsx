@@ -1,8 +1,39 @@
 import { CircleAlert, CircleCheck, Info, type LucideIcon, TriangleAlert, X } from 'lucide-react'
-import { type ReactNode, useEffect, useRef } from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client.ts'
 import { type UiKey, useT } from '../i18n.ts'
+import { parsePositiveInt } from '../lib/forms.ts'
 import { useToasts } from '../state/ui.ts'
+
+/**
+ * A whole number ≥ 1 (issue or PR number). The field may be empty or half-typed
+ * while editing; only valid numbers reach `onChange`, and leaving the field
+ * shows the last valid number again.
+ */
+export function NumberInput({ value, onChange, testId, style }: { value: number; onChange: (n: number) => void; testId?: string; style?: CSSProperties }) {
+  const [text, setText] = useState(String(value))
+  // A new value from outside (e.g. a default) replaces the text unless the text already says it.
+  useEffect(() => {
+    setText((current) => (parsePositiveInt(current) === value ? current : String(value)))
+  }, [value])
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={1}
+      step={1}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value)
+        const n = parsePositiveInt(e.target.value)
+        if (n !== null) onChange(n)
+      }}
+      onBlur={() => setText(String(value))}
+      data-testid={testId}
+      style={style}
+    />
+  )
+}
 
 export function Button({
   children,

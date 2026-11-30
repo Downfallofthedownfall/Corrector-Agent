@@ -8,7 +8,8 @@ import { modeOf } from '../components/FeedbackTargetForm.tsx'
 import { Button, EmptyState, ErrorBox, PageHeader, Skeleton, StatusPill } from '../components/ui.tsx'
 import { useT } from '../i18n.ts'
 import { ACTIVE_STATUSES, jobTitle, relativeTime, repoLabel, submissionPath } from '../lib/format.ts'
-import { href, navigate } from '../router.ts'
+import { useDocumentTitle } from '../lib/title.ts'
+import { href, jobRoute, navigate } from '../router.ts'
 import { toast, useUi } from '../state/ui.ts'
 
 type Filter = 'all' | 'active' | 'review' | 'published' | 'failed'
@@ -30,7 +31,7 @@ function JobRow({ job, onDelete, deleting }: { job: Job; onDelete: () => void; d
   const t = useT()
   const lang = useUi((s) => s.lang)
   const links = job.publish.filter((r) => r.url && !r.revertedAt)
-  const target = job.status === 'review' ? href({ name: 'report', id: job.id }) : href({ name: 'run', id: job.id })
+  const target = href(jobRoute(job))
   const active = ACTIVE_STATUSES.has(job.status)
   return (
     <div className="job-row" data-testid={`job-${job.id}`}>
@@ -97,6 +98,7 @@ export function JobsPage() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => api<Job[]>('GET', '/api/jobs'), refetchInterval: 5000 })
+  useDocumentTitle([t('nav.jobs')])
   const remove = useMutation({
     mutationFn: (id: string) => api('DELETE', `/api/jobs/${id}`),
     onSuccess: () => {

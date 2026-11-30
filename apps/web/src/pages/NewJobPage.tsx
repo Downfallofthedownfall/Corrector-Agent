@@ -19,14 +19,16 @@ import {
   type LucideIcon,
   CircleSlash,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api/client.ts'
 import type { AssignmentResolution, HealthResponse, IssuePreview, Job, PackInfo, TreeEntry, TreeResponse } from '../api/types.ts'
-import { FeedbackTargetForm, modeOf } from '../components/FeedbackTargetForm.tsx'
+import { describeTarget, FeedbackTargetForm } from '../components/FeedbackTargetForm.tsx'
 import { Markdown } from '../components/Markdown.tsx'
-import { Button, Callout, ChoiceCard, ErrorBox, Field, PageHeader } from '../components/ui.tsx'
+import { Button, Callout, ChoiceCard, ErrorBox, Field, NumberInput, PageHeader } from '../components/ui.tsx'
 import { useT, type UiKey } from '../i18n.ts'
-import { navigate } from '../router.ts'
+import { assignFile, sameRepo, targetProblem } from '../lib/forms.ts'
+import { useDocumentTitle } from '../lib/title.ts'
+import { href, navigate, useLeaveGuard } from '../router.ts'
 import { useUi } from '../state/ui.ts'
 
 const STEPS: UiKey[] = ['new.step.repo', 'new.step.files', 'new.step.prior', 'new.step.subject', 'new.step.feedback', 'new.step.advanced']
@@ -54,19 +56,33 @@ function useTree(repo: RepoRef | null, dir: string) {
   })
 }
 
+/** `value`, once it has stopped changing for `ms` (so typing "12" does not fetch issue 1 first). */
+function useDebounced<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms)
+    return () => clearTimeout(timer)
+  }, [value, ms])
+  return settled
+}
+
 function FileBrowser({
   repo,
+  dir,
+  onDir,
   submission,
   assignment,
   onPick,
 }: {
   repo: RepoRef
+  dir: string
+  onDir: (dir: string) => void
   submission: string
   assignment: string
   onPick: (path: string, as: 'submission' | 'assignment') => void
 }) {
   const t = useT()
-  const [dir, setDir] = useState('')
+  const setDir = onDir
   const tree = useTree(repo, dir)
   const parts = dir ? dir.split('/') : []
   return (
@@ -159,31 +175,56 @@ export function NewJobPage() {
   const [minConfidence, setMinConfidence] = useState<Confidence>('medium')
   const [includeTypos, setIncludeTypos] = useState(true)
   const [footer, setFooter] = useState(true)
+  const [dir, setDir] = useState('')
 
   const tree = useTree(repo, '')
   const packs = useQuery({ queryKey: ['packs'], queryFn: () => api<PackInfo[]>('GET', '/api/domain-packs') })
   const courses = useQuery({ queryKey: ['courses'], queryFn: () => api<string[]>('GET', '/api/courses') })
   const health = useQuery({ queryKey: ['health'], queryFn: () => api<HealthResponse>('GET', '/api/health') })
+  const issueNumber = useDebounced(priorIssue, 400)
   const issue = useQuery({
-    queryKey: ['issue', repo, priorIssue],
-    enabled: priorKind === 'issue' && repo?.kind === 'github' && priorIssue > 0,
-    queryFn: () => api<IssuePreview>('GET', `/api/repos/${(repo as Extract<RepoRef, { kind: 'github' }>).owner}/${(repo as Extract<RepoRef, { kind: 'github' }>).repo}/issues/${priorIssue}`),
+    queryKey: ['issue', repo, issueNumber],
+    enabled: priorKind === 'issue' && repo?.kind === 'github' && issueNumber > 0,
+    queryFn: () => api<IssuePreview>('GET', `/api/repos/${(repo as Extract<RepoRef, { kind: 'github' }>).owner}/${(repo as Extract<RepoRef, { kind: 'github' }>).repo}/issues/${issueNumber}`),
   })
   const suggest = useMutation({
     mutationFn: () => api<AssignmentResolution>('POST', '/api/resolve-assignment', { repo, submission, course }),
+    // A single candidate is taken right away (it stays visible and can be changed); several need a choice.
+    onSuccess: (data) => {
+      if (data.candidates.length === 1 && !assignment) pick(data.candidates[0]!.path, 'assignment')
+    },
   })
   const create = useMutation({
     mutationFn: (input: JobInputDraft) => api<Job>('POST', '/api/jobs', input),
     onSuccess: (job) => {
       void qc.invalidateQueries({ queryKey: ['jobs'] })
-      navigate({ name: 'run', id: job.id })
+      navigate({ name: 'run', id: job.id }, { force: true })
     },
   })
 
-  const complete = [repo !== null && tree.isSuccess, submission !== '' && assignment !== '', true, true, true, true]
+  const pick = (path: string, role: 'submission' | 'assignment') => {
+    const next = assignFile({ submission, assignment }, path, role)
+    setSubmission(next.submission)
+    setAssignment(next.assignment)
+  }
+  const parsed = parseRepo(repoKind, repoText, refText)
+  const repoChanged = repo !== null && parsed !== null && !sameRepo(parsed, repo)
+  const loadRepo = () => {
+    if (!parsed) return
+    if (!sameRepo(parsed, repo)) {
+      // Files picked in another repository do not exist here.
+      setSubmission('')
+      setAssignment('')
+      setDir('')
+      suggest.reset()
+    }
+    setRepo(parsed)
+  }
+  const complete = [repo !== null && tree.isSuccess && !repoChanged, submission !== '' && assignment !== '', true, true, targetProblem(feedback) === null, true]
   const canNext = complete[step]
   const reachable = (i: number) => i <= step || complete.slice(0, i).every(Boolean)
-  const parsed = parseRepo(repoKind, repoText, refText)
+  useLeaveGuard(submission || assignment ? t('new.leaveConfirm') : null)
+  useDocumentTitle([t('nav.new')])
   const packName = (id: string) => {
     const p = packs.data?.find((x) => x.id === id)
     return p ? (p.name[uiLang] ?? p.name.en ?? p.id) : id
@@ -266,7 +307,7 @@ export function NewJobPage() {
                   className="row"
                   onSubmit={(e) => {
                     e.preventDefault()
-                    if (parsed) setRepo(parsed)
+                    loadRepo()
                   }}
                 >
                   <Field label={t(repoKind === 'github' ? 'new.repo.github' : 'new.repo.local')}>
@@ -284,8 +325,9 @@ export function NewJobPage() {
                 {tree.isFetching ? <p className="muted">{t('common.loading')}</p> : null}
                 <ErrorBox error={tree.error} />
                 {tree.data && repo ? (
-                  <Callout tone="ok" title={repoName(repo)}>
+                  <Callout tone={repoChanged ? 'warn' : 'ok'} title={repoName(repo)}>
                     {t('new.repo.commit', { sha: tree.data.commitSha.slice(0, 10) })}
+                    {repoChanged ? <div>{t('new.repo.refetch')}</div> : null}
                   </Callout>
                 ) : null}
               </div>
@@ -297,10 +339,27 @@ export function NewJobPage() {
                   <FileChip role={t('jobs.submission')} path={submission} icon={FileText} testId="selected-submission" />
                   <FileChip role={t('jobs.assignment')} path={assignment} icon={BookOpen} testId="selected-assignment" />
                 </div>
-                {course && submission ? (
+                {(courses.data ?? []).length > 0 ? (
                   <div className="stack">
-                    <div>
-                      <Button icon={Sparkles} onClick={() => suggest.mutate()} disabled={suggest.isPending}>
+                    <div className="row" style={{ alignItems: 'flex-end' }}>
+                      <Field label={t('new.subject.course')} hint={t('new.files.courseHint')}>
+                        <select
+                          value={course}
+                          onChange={(e) => {
+                            setCourse(e.target.value)
+                            suggest.reset()
+                          }}
+                          data-testid="course-select"
+                        >
+                          <option value="">{t('common.none')}</option>
+                          {(courses.data ?? []).map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Button icon={Sparkles} onClick={() => suggest.mutate()} disabled={!course || !submission || suggest.isPending} testId="suggest-assignment">
                         {t('new.files.suggest')}
                       </Button>
                     </div>
@@ -311,8 +370,8 @@ export function NewJobPage() {
                         <ul>
                           {suggest.data.candidates.map((c) => (
                             <li key={c.path}>
-                              <button type="button" className="linkish" onClick={() => setAssignment(c.path)}>
-                                {c.path}
+                              <button type="button" className="linkish" onClick={() => pick(c.path, 'assignment')} aria-pressed={assignment === c.path}>
+                                {assignment === c.path ? <Check size={13} aria-hidden /> : null} {c.path}
                               </button>{' '}
                               <span className="muted">{c.reasons.join('; ')}</span>
                             </li>
@@ -327,7 +386,7 @@ export function NewJobPage() {
                     ) : null}
                   </div>
                 ) : null}
-                <FileBrowser repo={repo} submission={submission} assignment={assignment} onPick={(path, as) => (as === 'submission' ? setSubmission(path) : setAssignment(path))} />
+                <FileBrowser repo={repo} dir={dir} onDir={setDir} submission={submission} assignment={assignment} onPick={pick} />
               </div>
             ) : null}
 
@@ -350,7 +409,7 @@ export function NewJobPage() {
                   <>
                     <div className="row">
                       <Field label={t('mode.issueNumber')}>
-                        <input type="number" min={1} value={priorIssue} onChange={(e) => setPriorIssue(Number(e.target.value) || 1)} style={{ maxWidth: 160 }} />
+                        <NumberInput value={priorIssue} onChange={setPriorIssue} style={{ maxWidth: 160 }} testId="prior-issue" />
                       </Field>
                     </div>
                     <ErrorBox error={issue.error} />
@@ -380,16 +439,6 @@ export function NewJobPage() {
                     ))}
                   </select>
                 </Field>
-                <Field label={t('new.subject.course')}>
-                  <select value={course} onChange={(e) => setCourse(e.target.value)}>
-                    <option value="">{t('common.none')}</option>
-                    {(courses.data ?? []).map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
                 <Field label={t('new.subject.reportLang')}>
                   <select value={reportLang} onChange={(e) => setReportLang(e.target.value as Lang)}>
                     {LANGS.map((l) => (
@@ -413,7 +462,7 @@ export function NewJobPage() {
 
             {step === 4 ? (
               <div className="stack">
-                <FeedbackTargetForm value={feedback} onChange={setFeedback} github={repo?.kind === 'github'} />
+                <FeedbackTargetForm value={feedback} onChange={setFeedback} github={repo?.kind === 'github'} defaults={priorKind === 'issue' ? { issue: priorIssue } : {}} />
                 <label className="check">
                   <input type="checkbox" checked={mentionUsers} onChange={(e) => setMentionUsers(e.target.checked)} />
                   {t('new.feedback.mentions')}
@@ -446,7 +495,8 @@ export function NewJobPage() {
                 </div>
                 {!footer ? <Callout tone="warn">{t('new.advanced.footerOff')}</Callout> : null}
                 <p className="muted small" style={{ margin: 0 }}>
-                  {t('new.advanced.model', { model: health.data ? `${health.data.model.provider}/${health.data.model.id}` : '…' })}
+                  {t('new.advanced.model', { model: health.data ? `${health.data.model.provider}/${health.data.model.id}` : '…' })}{' '}
+                  · <a href={href({ name: 'settings' })}>{t('new.advanced.changeModel')}</a>
                 </p>
                 <h3>{t('new.review.title')}</h3>
                 <dl className="review-list">
@@ -465,7 +515,7 @@ export function NewJobPage() {
                     {LANG_NAME[reportLang]} · {LANG_NAME[summaryLang]}
                   </dd>
                   <dt>{t('new.review.feedback')}</dt>
-                  <dd>{t(`mode.${modeOf(feedback)}`)}</dd>
+                  <dd data-testid="review-feedback">{describeTarget(feedback, t)}</dd>
                 </dl>
               </div>
             ) : null}

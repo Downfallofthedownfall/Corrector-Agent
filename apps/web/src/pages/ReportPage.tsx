@@ -10,8 +10,8 @@ import {
   type Severity,
 } from '@corrector/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, CircleCheck, Code, Copy, Eye, FileQuestion, MessageSquareQuote, Plus, Save, Trash2 } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { ArrowRight, CircleCheck, Code, Copy, Eye, FileQuestion, MessageSquareQuote, Plus, Save, Trash2, Undo2, X } from 'lucide-react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client.ts'
 import type { JobDetail, ReportResponse } from '../api/types.ts'
 import { FindingCard } from '../components/FindingCard.tsx'
@@ -19,7 +19,7 @@ import { JobHeader } from '../components/JobHeader.tsx'
 import { Markdown } from '../components/Markdown.tsx'
 import { Button, Card, EmptyState, ErrorBox, Field, Pill, Segmented, Skeleton } from '../components/ui.tsx'
 import { useT } from '../i18n.ts'
-import { href, navigate } from '../router.ts'
+import { href, navigate, useLeaveGuard } from '../router.ts'
 import { toast } from '../state/ui.ts'
 
 function repartition(report: Report, all: Finding[]): Report {
@@ -104,6 +104,22 @@ export function ReportPage({ id }: { id: string }) {
     },
   })
 
+  // Unsaved edits: ask before leaving, and save with Ctrl+S / Cmd+S.
+  useLeaveGuard(dirty ? t('report.leaveConfirm') : null)
+  const latest = useRef({ draft, dirty, pending: save.isPending })
+  latest.current = { draft, dirty, pending: save.isPending }
+  const saveMutate = save.mutate
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's') return
+      e.preventDefault()
+      const { draft: d, dirty: changed, pending } = latest.current
+      if (d && changed && !pending) saveMutate(d)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [saveMutate])
+
   const job = detail.data?.job
   const options = job?.input.options
   const preview = useMemo(
@@ -174,11 +190,18 @@ export function ReportPage({ id }: { id: string }) {
         }
         actions={
           <>
-            <Button icon={Save} onClick={() => save.mutate(draft)} disabled={!dirty || save.isPending} testId="report-save">
+            <Button icon={Save} onClick={() => save.mutate(draft)} disabled={!dirty || save.isPending} title={t('report.saveShortcut')} testId="report-save">
               {t('common.save')}
             </Button>
-            <Button kind="primary" disabled={dirty} onClick={() => navigate({ name: 'publish', id })} testId="to-publish">
-              {t('report.toPublish')}
+            <Button
+              kind="primary"
+              disabled={save.isPending}
+              onClick={() =>
+                dirty ? save.mutate(draft, { onSuccess: () => navigate({ name: 'publish', id }, { force: true }) }) : navigate({ name: 'publish', id })
+              }
+              testId="to-publish"
+            >
+              {dirty ? t('report.saveAndPublish') : t('report.toPublish')}
               <ArrowRight size={16} aria-hidden />
             </Button>
           </>
@@ -239,8 +262,13 @@ export function ReportPage({ id }: { id: string }) {
                           />
                           <Pill tone={a.confidence === 'high' ? 'ok' : a.confidence === 'medium' ? 'info' : 'warn'}>{t(`conf.${a.confidence}`)}</Pill>
                           <span className="spacer" />
-                          <Button kind="ghost" size="sm" onClick={() => changeAssessment(a.id, { status: a.status === 'rejected' ? 'proposed' : 'rejected' })}>
-                            {t('report.reject')}
+                          <Button
+                            kind="ghost"
+                            size="sm"
+                            icon={a.status === 'rejected' ? Undo2 : X}
+                            onClick={() => changeAssessment(a.id, { status: a.status === 'rejected' ? 'proposed' : 'rejected' })}
+                          >
+                            {a.status === 'rejected' ? t('report.unreject') : t('report.reject')}
                           </Button>
                         </div>
                         <textarea rows={3} value={a.reason} onChange={(e) => changeAssessment(a.id, { reason: e.target.value, status: 'edited' })} />

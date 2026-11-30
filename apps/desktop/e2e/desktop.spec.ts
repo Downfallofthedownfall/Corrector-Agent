@@ -26,5 +26,10 @@ test('opens the Corrector GUI in an Electron window', async () => {
   await expect(window.getByText('dsh', { exact: true })).toBeVisible({ timeout: 60_000 })
   await window.screenshot({ path: join(home, 'desktop.png') })
   console.log(`screenshot: ${join(home, 'desktop.png')}`)
+  const origin = new URL(window.url()).origin
   await app.close()
+  // Quitting stops the server (in will-quit, once the window has closed).
+  await expect
+    .poll(async () => fetch(`${origin}/api/health`).then(() => 'up', () => 'down'), { timeout: 15_000 })
+    .toBe('down')
 })

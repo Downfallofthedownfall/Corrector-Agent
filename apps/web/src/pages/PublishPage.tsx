@@ -1,7 +1,7 @@
 import { renderReport, type FeedbackTarget } from '@corrector/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Download, ExternalLink, FileJson, History, ListChecks, Send, Target, Terminal, Undo2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '../api/client.ts'
 import { useJobEvents } from '../api/events.ts'
 import type { JobDetail, PublishPlan, PublishRecord, ReportResponse } from '../api/types.ts'
@@ -11,6 +11,7 @@ import { Markdown } from '../components/Markdown.tsx'
 import { Button, Callout, Card, Dialog, ErrorBox, Pill, Skeleton } from '../components/ui.tsx'
 import { useT } from '../i18n.ts'
 import { relativeTime } from '../lib/format.ts'
+import { targetProblem } from '../lib/forms.ts'
 import { toast, useUi } from '../state/ui.ts'
 
 const shellQuote = (a: string) => (/[\s"']/.test(a) ? JSON.stringify(a) : a)
@@ -129,6 +130,11 @@ export function PublishPage({ id }: { id: string }) {
   useEffect(() => {
     if (job && !target) setTarget(job.input.feedback)
   }, [job, target])
+  // A new plan appears below the target form: bring it into view.
+  const planRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (plan) planRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [plan])
 
   const makePlan = useMutation({
     mutationFn: (tg: FeedbackTarget) => api<PublishPlan>('POST', `/api/jobs/${id}/publish/plan`, tg),
@@ -179,6 +185,7 @@ export function PublishPage({ id }: { id: string }) {
             setPlan(null)
           }}
           github={job.input.repo.kind === 'github'}
+          defaults={job.input.priorReview?.kind === 'issue' ? { issue: job.input.priorReview.number } : {}}
         />
         <div className="actions" style={{ marginTop: '1rem' }}>
           {target.mode === 'gui' ? (
@@ -194,7 +201,7 @@ export function PublishPage({ id }: { id: string }) {
               </Button>
             </>
           ) : null}
-          <Button kind="primary" icon={ListChecks} onClick={() => makePlan.mutate(target)} disabled={makePlan.isPending} testId="make-plan">
+          <Button kind="primary" icon={ListChecks} onClick={() => makePlan.mutate(target)} disabled={makePlan.isPending || targetProblem(target) !== null} testId="make-plan">
             {t('publish.plan')}
           </Button>
         </div>
@@ -207,14 +214,16 @@ export function PublishPage({ id }: { id: string }) {
         </Callout>
       ) : null}
       {plan ? (
-        <Card title={t('publish.planTitle')} icon={ListChecks}>
-          <PlanView plan={plan} />
+        <div ref={planRef} style={{ scrollMarginTop: '1rem' }}>
+          <Card title={t('publish.planTitle')} icon={ListChecks}>
+            <PlanView plan={plan} />
           <div className="actions" style={{ marginTop: '1rem' }}>
-            <Button kind="primary" icon={Send} onClick={() => setConfirmOpen(true)} testId="publish-confirm">
-              {t('publish.confirm')}
-            </Button>
-          </div>
-        </Card>
+              <Button kind="primary" icon={Send} onClick={() => setConfirmOpen(true)} testId="publish-confirm">
+                {t('publish.confirm')}
+              </Button>
+            </div>
+          </Card>
+        </div>
       ) : null}
       {confirmOpen && plan ? (
         <Dialog title={t('publish.confirm')} icon={Send} onClose={() => setConfirmOpen(false)} testId="publish-dialog">
@@ -240,7 +249,7 @@ export function PublishPage({ id }: { id: string }) {
         <ul className="records">
           {job.publish.map((r, i) => (
             <li key={`${r.at}-${i}`}>
-              <Pill tone={r.revertedAt ? 'neutral' : 'ok'}>{r.revertedAt ? t('publish.reverted') : r.mode}</Pill>
+              <Pill tone={r.revertedAt ? 'neutral' : 'ok'}>{r.revertedAt ? t('publish.reverted') : t(`publish.mode.${r.mode}`)}</Pill>
               {r.url ? (
                 <a href={r.url} target="_blank" rel="noreferrer" data-testid="record-link" className="row center" style={{ gap: '0.3rem' }}>
                   {r.url}

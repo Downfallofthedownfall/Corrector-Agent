@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { Job } from '../api/types.ts'
 import { useT } from '../i18n.ts'
 import { jobTitle, repoLabel } from '../lib/format.ts'
+import { useDocumentTitle } from '../lib/title.ts'
 import { href } from '../router.ts'
 import { PageHeader, StatusPill } from './ui.tsx'
 
@@ -28,6 +29,12 @@ export function JobHeader({
     { name: 'report' as const, label: t('nav.report'), icon: FileText },
     { name: 'publish' as const, label: t('publish.title'), icon: Send },
   ]
+  // A job waiting for an answer shows it in the window title, also when the window is in the background.
+  useDocumentTitle([
+    status === 'awaiting-input' ? `● ${t('status.awaiting-input')}` : null,
+    job ? jobTitle(job) : null,
+    tabs.find((tab) => tab.name === current)?.label,
+  ])
   return (
     <>
       <PageHeader

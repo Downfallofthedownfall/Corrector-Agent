@@ -5,6 +5,7 @@ import { api, ApiError } from '../api/client.ts'
 import type { HealthResponse } from '../api/types.ts'
 import { Button, Callout, Card, ErrorBox, Field, PageHeader, Pill, Skeleton } from '../components/ui.tsx'
 import { useT } from '../i18n.ts'
+import { useDocumentTitle } from '../lib/title.ts'
 import { toast } from '../state/ui.ts'
 
 interface KeyStatus {
@@ -216,6 +217,7 @@ function HealthCard() {
 
 export function SettingsPage() {
   const t = useT()
+  useDocumentTitle([t('nav.settings')])
   return (
     <div className="page" style={{ maxWidth: 920 }}>
       <PageHeader title={t('nav.settings')} subtitle={t('settings.subtitle')} />
