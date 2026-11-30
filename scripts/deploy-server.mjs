@@ -15,10 +15,17 @@ import { join } from 'node:path'
 const UNUSED_FILE = /\.(d\.(c|m)?ts|map)$/i
 const OFFICE_KITS = ['libreoffice-kit-win32-x64', 'libreoffice-kit-wasm']
 
-/** pnpm as started by `pnpm <script>`: a native pnpm.exe, or a JS entry run by Node. */
+/**
+ * pnpm as started by `pnpm <script>`: a native pnpm.exe, or a JS entry run by Node.
+ * Started by node or npm instead, npm_execpath is missing or names npm, and guessing fails:
+ * a pnpm installed through npm has no pnpm.exe on PATH, only a .cmd shim that needs a shell.
+ */
 export function pnpmCommand() {
   const execpath = process.env.npm_execpath ?? ''
-  return /\.(c|m)?js$/i.test(execpath) ? [process.execPath, execpath] : [execpath || 'pnpm.exe']
+  if (!execpath || !process.env.npm_config_user_agent?.startsWith('pnpm/')) {
+    throw new Error('start the release through pnpm: pnpm release:win or pnpm release:desktop')
+  }
+  return /\.(c|m)?js$/i.test(execpath) ? [process.execPath, execpath] : [execpath]
 }
 
 export function deployServer({ root, target, keepOffice = false }) {

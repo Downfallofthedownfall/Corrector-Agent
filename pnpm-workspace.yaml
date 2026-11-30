@@ -20,3 +20,8 @@ minimumReleaseAgeExclude:
 # server deploy (desktop app, portable release) carry 67 nested copies (~56 000 files).
 overrides:
   zod: 4.6.6
+
+# The desktop installer's zip extraction (apps/desktop/scripts/package.mjs): short paths and retries.
+# pnpm refuses to install once electron-builder moves on; check the patch against the new template then.
+patchedDependencies:
+  app-builder-lib@26.18.0: patches/app-builder-lib@26.18.0.patch

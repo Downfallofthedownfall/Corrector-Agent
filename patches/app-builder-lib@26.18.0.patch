@@ -1,0 +1,55 @@
+diff --git a/templates/nsis/include/extractAppPackage.nsh b/templates/nsis/include/extractAppPackage.nsh
+index f5470bf52e923dc47266cea4684c76ef78ced451..3bc943a529f85dd4fb21ce1261b5d718b3eb1899 100644
+--- a/templates/nsis/include/extractAppPackage.nsh
++++ b/templates/nsis/include/extractAppPackage.nsh
+@@ -79,11 +79,46 @@
+ 
+ !macro decompress
+   !ifdef ZIP_COMPRESSION
+-    nsisunz::Unzip "$PLUGINSDIR\app-$packageArch.zip" "$INSTDIR"
+-    Pop $R0
+-    StrCmp $R0 "success" +3
+-      MessageBox MB_OK|MB_ICONEXCLAMATION "$(decompressionFailed)$\n$R0"
++    # Patched (Corrector-Agent, patches/app-builder-lib@26.18.0.patch).
++    # nsisunz opens files through the ANSI code page. Hand it 8.3 short paths, which are ASCII where
++    # the volume keeps 8.3 names (the system drive by default), so a %TEMP% or install folder named
++    # outside that code page still works; GetShortPathName gives the long path back where there are none.
++    Push $R2
++    Push $R3
++    CreateDirectory "$INSTDIR"
++    StrCpy $R2 ""
++    StrCpy $R3 ""
++    System::Call 'kernel32::GetShortPathNameW(w "$PLUGINSDIR\app-$packageArch.zip", w .R2, i ${NSIS_MAX_STRLEN})'
++    System::Call 'kernel32::GetShortPathNameW(w "$INSTDIR", w .R3, i ${NSIS_MAX_STRLEN})'
++    ${if} $R2 == ""
++      StrCpy $R2 "$PLUGINSDIR\app-$packageArch.zip"
++    ${endIf}
++    ${if} $R3 == ""
++      StrCpy $R3 "$INSTDIR"
++    ${endIf}
++
++    # Retry counter
++    StrCpy $R1 0
++
++    LoopUnzip:
++      IntOp $R1 $R1 + 1
++      nsisunz::Unzip "$R2" "$R3"
++      Pop $R0
++      StrCmp $R0 "success" DoneUnzip
++
++      DetailPrint `Can't extract "${PRODUCT_NAME}"'s files: $R0`
++      # A file another process holds open (antivirus, a shell) is often released a moment later.
++      ${if} $R1 < 2
++        Sleep 2000
++        Goto LoopUnzip
++      ${endIf}
++      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(decompressionFailed)$\n$R0" /SD IDCANCEL IDRETRY LoopUnzip
++      SetErrorLevel 2
+       Quit
++
++    DoneUnzip:
++    Pop $R3
++    Pop $R2
+   !else
+     !insertmacro extractUsing7za "$PLUGINSDIR\app-$packageArch.7z"
+   !endif
