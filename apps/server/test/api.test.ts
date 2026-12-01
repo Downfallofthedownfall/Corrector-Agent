@@ -197,7 +197,35 @@ describe('job lifecycle over HTTP and WebSocket', () => {
     const second = (await api<{ exportId?: string }[]>('POST', `/api/jobs/${id}/publish`, { planHash: plan2.data.planHash })).data[0]!.exportId!
     expect(second).not.toBe(firstExport)
     expect((await api<{ job: { status: string } }>('GET', `/api/jobs/${id}`)).data.job.status).toBe('saved')
-    const deleted = await api<{ exportId: string; revertedAt?: string }>('DELETE', `/api/jobs/${id}/exports/${second}`)
+
+    // A saved job can be graded again (nothing left this computer): the new report waits
+    // in review, and the saved copy stays.
+    const rerunEvents: ServerEvent[] = []
+    const ws3 = new WebSocket(`${server.url.replace('http', 'ws')}/api/jobs/${id}/events?token=test-token`)
+    ws3.addEventListener('message', (m) => rerunEvents.push(JSON.parse(String(m.data)) as ServerEvent))
+    await new Promise<void>((resolve, reject) => {
+      ws3.addEventListener('open', () => resolve())
+      ws3.addEventListener('error', () => reject(new Error('ws failed')))
+    })
+    expect((await api('POST', `/api/jobs/${id}/run`)).status).toBe(202)
+    let again: ServerEvent | undefined
+    for (let i = 0; i < 100 && !again; i++) {
+      await new Promise((r) => setTimeout(r, 100))
+      again = rerunEvents.find((e) => e.type === 'approval.request' && e.requestId !== approval.requestId)
+    }
+    if (again?.type !== 'approval.request') throw new Error('the re-run asked for no approval')
+    expect((await api('POST', `/api/jobs/${id}/approvals/${again.requestId}`, { outcome: 'allowed-once' })).status).toBe(200)
+    let rerun = { status: '', running: true }
+    for (let i = 0; i < 100 && rerun.running; i++) {
+      await new Promise((r) => setTimeout(r, 100))
+      const { data: d } = await api<{ job: { status: string }; running: boolean }>('GET', `/api/jobs/${id}`)
+      rerun = { status: d.job.status, running: d.running }
+    }
+    ws3.close()
+    expect(rerun).toEqual({ status: 'review', running: false })
+    expect((await api('GET', `/api/jobs/${id}/exports/${second}`)).status).toBe(200)
+
+    const deleted =await api<{ exportId: string; revertedAt?: string }>('DELETE', `/api/jobs/${id}/exports/${second}`)
     expect(deleted.status).toBe(200)
     expect(deleted.data).toMatchObject({ exportId: second, revertedAt: expect.any(String) })
     expect((await api('GET', `/api/jobs/${id}/exports/${second}`)).status).toBe(404)

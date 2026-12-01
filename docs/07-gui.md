@@ -123,6 +123,7 @@ stateDiagram-v2
   published --> publishing: 再次发布（编辑）
   saved --> publishing: 再保存一份或发到 GitHub
   saved --> review: 删除全部本地副本
+  saved --> running: 重新运行（已保存的副本保留）
   published --> review: 全部撤回
 ```
 

@@ -209,6 +209,7 @@ const strings = {
     zh: '这份副本会从本机删除，无法恢复。报告本身不受影响，可以重新保存。',
   },
   'publish.exportDeleted': { en: 'deleted', de: 'gelöscht', zh: '已删除' },
+  'publish.exportLegacy': { en: 'exported (no copy kept)', de: 'exportiert (keine Kopie)', zh: '已导出（未保存副本）' },
   'publish.exportDeletedToast': { en: 'Saved report deleted', de: 'Gespeicherter Bericht gelöscht', zh: '本地报告已删除' },
   'publish.copied': { en: 'Copied', de: 'Kopiert', zh: '已复制' },
   'publish.subtitle': {

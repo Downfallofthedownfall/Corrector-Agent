@@ -46,6 +46,8 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   // Jobs a previous server left running (killed, desktop window closed) would stay stuck forever.
   const interrupted = await store.recoverInterrupted()
   if (interrupted.length > 0) process.stderr.write(`Marked ${interrupted.length} interrupted job(s) as failed or back in review: ${interrupted.join(', ')}\n`)
+  // Jobs an earlier version marked published for a GUI export that kept nothing.
+  await store.settleStatuses()
   const repos = new RepoCache({ reposRoot: config.reposRoot, git: config.binaries.git, gh: config.binaries.gh })
   const hub = new EventHub(store)
   const runner: JobRunner = opts.harness === 'fake' ? runFakeJob : runJob

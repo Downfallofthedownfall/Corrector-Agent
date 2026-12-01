@@ -67,6 +67,8 @@ type JobStatus =
   | 'review' | 'publishing' | 'saved' | 'published' | 'failed' | 'cancelled'
 // 发布或撤回后，状态由仍有效（未撤回）的 PublishRecord 决定：
 // 有任何 issue/pr 记录 → published；只有 gui（保存在本机）记录 → saved；都没有 → review
+// 没有 exportId 的 gui 记录（旧版本，未保存副本）不算有效记录
+// 可以开始运行的状态：draft、queued、review、saved、failed、cancelled
 
 type StageId =
   | 'intake' | 'extract' | 'structure' | 'solve'

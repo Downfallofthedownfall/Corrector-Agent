@@ -1,4 +1,4 @@
-import { STAGE_IDS } from '@corrector/core'
+import { RUNNABLE_STATUSES, STAGE_IDS } from '@corrector/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, CircleCheck, CircleX, FileText, Images, LoaderCircle, Play, RotateCcw, Square, Wrench, WifiOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -13,8 +13,8 @@ import { useT, type UiKey } from '../i18n.ts'
 import { duration } from '../lib/format.ts'
 import { href } from '../router.ts'
 
-/** Statuses the server accepts POST /run in (apps/server/src/api/app.ts). */
-const RUNNABLE = new Set(['draft', 'queued', 'review', 'failed', 'cancelled'])
+/** Statuses the server accepts POST /run in. */
+const RUNNABLE: ReadonlySet<string> = RUNNABLE_STATUSES
 
 /** Re-render every second while something is running, for the elapsed times. */
 function useTick(active: boolean): number {

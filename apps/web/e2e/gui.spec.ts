@@ -110,6 +110,11 @@ test('grades, reviews and publishes a job through the GUI', async ({ page }) => 
   await page.getByRole('dialog').getByRole('button', { name: 'Withdraw', exact: true }).click()
   await expect(status).toHaveText('Saved locally')
   await expect(page.getByTestId('records')).toContainText('withdrawn')
+  // Nothing left this computer: the job can still be graded again.
+  const jobTabs = page.getByRole('navigation', { name: 'Job' })
+  await jobTabs.getByRole('link', { name: 'Run', exact: true }).click()
+  await expect(page.getByTestId('run-start')).toBeVisible()
+  await jobTabs.getByRole('link', { name: 'Publish', exact: true }).click()
 
   // 7. Deleting the local copy leaves nothing published: back to review.
   await page.getByTestId('export-delete').click()

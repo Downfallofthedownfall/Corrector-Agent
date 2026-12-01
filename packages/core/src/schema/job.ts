@@ -92,6 +92,12 @@ export const JobStatusSchema = z.enum([
 ])
 export type JobStatus = z.infer<typeof JobStatusSchema>
 
+/**
+ * Statuses a run may start from: nothing is running or publishing, and nothing was sent
+ * outside this computer (a `saved` copy keeps the report it was made from).
+ */
+export const RUNNABLE_STATUSES: ReadonlySet<JobStatus> = new Set<JobStatus>(['draft', 'queued', 'review', 'saved', 'failed', 'cancelled'])
+
 export const StageIdSchema = z.enum([
   'intake',
   'extract',
@@ -156,11 +162,19 @@ export const PublishRecordSchema = z.object({
 export type PublishRecord = z.infer<typeof PublishRecordSchema>
 
 /**
+ * Whether a record still stands for something: not withdrawn, and for GUI mode a copy kept
+ * on this computer. GUI records from before copies were kept (no exportId) kept nothing.
+ */
+export function isLiveRecord(record: PublishRecord): boolean {
+  return !record.revertedAt && (record.mode !== 'gui' || record.exportId !== undefined)
+}
+
+/**
  * A job's status from its publish records: `published` while anything sent outside this
  * computer is live, `saved` while only GUI copies kept on it are, `review` otherwise.
  */
 export function statusFromRecords(records: readonly PublishRecord[]): 'published' | 'saved' | 'review' {
-  const live = records.filter((r) => !r.revertedAt)
+  const live = records.filter(isLiveRecord)
   if (live.some((r) => r.mode !== 'gui')) return 'published'
   return live.length > 0 ? 'saved' : 'review'
 }

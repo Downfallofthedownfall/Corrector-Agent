@@ -145,6 +145,23 @@ export class JobStore {
     return reset
   }
 
+  /**
+   * Bring `saved` and `published` jobs in line with their live records: a job only an
+   * earlier version exported in GUI mode (no copy kept) was marked published and could
+   * never leave that state. `review` is left alone: after a re-run it waits for the new
+   * report whatever is still saved. Returns the ids that changed.
+   */
+  async settleStatuses(): Promise<string[]> {
+    const changed: string[] = []
+    for (const job of await this.list()) {
+      if (job.status !== 'saved' && job.status !== 'published') continue
+      if (statusFromRecords(job.publish) === job.status) continue
+      await this.update(job.id, (j) => (j.status === 'saved' || j.status === 'published' ? { ...j, status: statusFromRecords(j.publish) } : j))
+      changed.push(job.id)
+    }
+    return changed
+  }
+
   /** A GUI export: the rendered report kept in the job directory (docs/06 mode 1). */
   exportFile(id: string, exportId: string): string {
     if (!EXPORT_ID.test(exportId)) throw new Error(`invalid export id '${exportId}'`)

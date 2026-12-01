@@ -14,6 +14,7 @@ import {
   ReportSchema,
   type RepoRef,
   RepoRefSchema,
+  RUNNABLE_STATUSES,
   VerificationSchema,
 } from '@corrector/core'
 import { listDomainPacks } from '@corrector/domain-packs'
@@ -272,7 +273,7 @@ export function createApp(deps: AppDeps): Hono {
   app.post('/api/jobs/:id/run', async (c) => {
     const id = c.req.param('id')
     const job = await store.get(id)
-    if (!['draft', 'queued', 'review', 'failed', 'cancelled'].includes(job.status)) {
+    if (!RUNNABLE_STATUSES.has(job.status)) {
       return c.json({ error: { code: 'CONFLICT', message: `job is ${job.status}` } }, 409)
     }
     runs.start(id)

@@ -1,4 +1,4 @@
-import type { FeedbackTarget } from '@corrector/core'
+import { type FeedbackTarget, isLiveRecord } from '@corrector/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, ExternalLink, Eye, EyeOff, History, ListChecks, Save, Send, Target, Terminal, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -311,8 +311,11 @@ export function PublishPage({ id }: { id: string }) {
         <ul className="records">
           {job.publish.map((r, i) => (
             <li key={`${r.at}-${i}`} data-testid={r.exportId ? `export-${r.exportId}` : undefined}>
-              <Pill tone={r.revertedAt ? 'neutral' : 'ok'}>
-                {r.revertedAt ? t(r.mode === 'gui' ? 'publish.exportDeleted' : 'publish.reverted') : t(`publish.mode.${r.mode}`)}
+              <Pill tone={isLiveRecord(r) ? 'ok' : 'neutral'}>
+                {r.revertedAt
+                  ? t(r.mode === 'gui' ? 'publish.exportDeleted' : 'publish.reverted')
+                  : // A GUI export from an earlier version kept no copy: nothing to view or delete.
+                    t(r.mode === 'gui' && !r.exportId ? 'publish.exportLegacy' : `publish.mode.${r.mode}`)}
               </Pill>
               {r.url ? (
                 <a href={r.url} target="_blank" rel="noreferrer" data-testid="record-link" className="row center" style={{ gap: '0.3rem' }}>

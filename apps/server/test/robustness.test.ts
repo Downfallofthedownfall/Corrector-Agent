@@ -24,6 +24,9 @@ import { RepoCache } from '../src/repos/cache.ts'
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim()
 
+/** Export id of a GUI copy kept on this computer (any ULID). */
+const EXPORT = '01JDZ8Q0000000000000000000'
+
 const REPORT = ReportSchema.parse(JSON.parse(readFileSync(new URL('../../../packages/core/test/fixtures/report.de.json', import.meta.url), 'utf8')))
 
 async function storeWithJob(status: Job['status'] = 'review') {
@@ -97,7 +100,7 @@ describe('interrupted jobs', () => {
 
     // An interrupted publish of a job that already kept a local copy goes back to 'saved'.
     const savedBefore = store.newId()
-    const gui = { at: 'x', mode: 'gui' as const, bodySha256: 'b', planHash: 'p' }
+    const gui = { at: 'x', mode: 'gui' as const, exportId: EXPORT, bodySha256: 'b', planHash: 'p' }
     await store.save({ ...(await store.get(running)), id: savedBefore, status: 'publishing', publish: [gui] })
     writeFileSync(join(store.dir(savedBefore), 'owner.pid'), '0\n')
     expect(await store.recoverInterrupted()).toEqual([savedBefore])
@@ -316,12 +319,50 @@ describe('publishing during a run', () => {
 
 describe('job status after publishing', () => {
   it('derives saved, published or review from the live records', () => {
-    const rec = (mode: 'gui' | 'issue' | 'pr', revertedAt?: string) => ({ at: 'x', mode, bodySha256: 'b', planHash: 'p', ...(revertedAt ? { revertedAt } : {}) })
+    const rec = (mode: 'gui' | 'issue' | 'pr', revertedAt?: string) => ({
+      at: 'x',
+      mode,
+      bodySha256: 'b',
+      planHash: 'p',
+      ...(mode === 'gui' ? { exportId: EXPORT } : {}),
+      ...(revertedAt ? { revertedAt } : {}),
+    })
     expect(statusFromRecords([])).toBe('review')
     expect(statusFromRecords([rec('gui')])).toBe('saved')
     expect(statusFromRecords([rec('gui'), rec('issue')])).toBe('published')
     expect(statusFromRecords([rec('gui'), rec('pr', 'y')])).toBe('saved')
     expect(statusFromRecords([rec('gui', 'y'), rec('issue', 'y')])).toBe('review')
+    // A GUI export from an earlier version kept no copy: it counts for nothing.
+    const { exportId: _e, ...legacy } = rec('gui')
+    expect(statusFromRecords([legacy])).toBe('review')
+    expect(statusFromRecords([legacy, rec('issue', 'y')])).toBe('review')
+    expect(statusFromRecords([legacy, rec('issue')])).toBe('published')
+  })
+
+  it('settles saved and published jobs that earlier versions left behind, and leaves review alone', async () => {
+    const { store, job } = await storeWithJob()
+    const legacy = { at: 'x', mode: 'gui' as const, bodySha256: 'b', planHash: 'p' }
+    const copy = { ...legacy, exportId: EXPORT }
+    const issue = { at: 'x', mode: 'issue' as const, bodySha256: 'b', planHash: 'p', commentId: '1' }
+    const make = async (status: Job['status'], publish: Job['publish']) => {
+      const id = store.newId()
+      await store.save({ ...job, id, status, publish })
+      return id
+    }
+    // An earlier version marked a GUI export (no copy kept) as published.
+    const exportedOnly = await make('published', [legacy])
+    const withComment = await make('published', [legacy, issue])
+    const withdrawn = await make('published', [legacy, { ...issue, revertedAt: 'y' }])
+    const savedCopy = await make('saved', [copy])
+    // A re-run of a saved job waits in review for the new report.
+    const rerun = await make('review', [copy])
+
+    expect((await store.settleStatuses()).sort()).toEqual([exportedOnly, withdrawn].sort())
+    expect((await store.get(exportedOnly)).status).toBe('review')
+    expect((await store.get(withdrawn)).status).toBe('review')
+    expect((await store.get(withComment)).status).toBe('published')
+    expect((await store.get(savedCopy)).status).toBe('saved')
+    expect((await store.get(rerun)).status).toBe('review')
   })
 
   it('is saved for local copies only and published once something left this computer, also after failures and withdrawals', async () => {

@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs'
 import { readFile, realpath, rm, stat } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
-import type { Job, ServerEventBody } from '@corrector/core'
+import { type Job, RUNNABLE_STATUSES, type ServerEventBody } from '@corrector/core'
 import { DeepSeekHarness, type HarnessNotification, type HarnessSession, type SdkPromptContentBlock } from '@deepseek-ai/dsh-sdk-client'
 import type { SdkUserQuestionRequest, SdkUserQuestionResult } from '@deepseek-ai/dsh-sdk-protocol'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -172,7 +172,7 @@ export async function runJob(
   const { config, store } = deps
   const emit = (e: ServerEventBody) => hooks.onEvent?.(e)
   let job: Job = await store.get(jobId)
-  if (!['draft', 'queued', 'review', 'failed', 'cancelled'].includes(job.status)) {
+  if (!RUNNABLE_STATUSES.has(job.status)) {
     throw new Error(`job ${jobId} is '${job.status}' and cannot be started`)
   }
   const jobDir = store.dir(jobId)
