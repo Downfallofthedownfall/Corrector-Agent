@@ -7,6 +7,7 @@ import {
   ReportSchema,
   renderReportMarkdown,
   renderSummaryMarkdown,
+  taskComparator,
   validateFinding,
   type VerifiedResult,
 } from '@corrector/core'
@@ -148,6 +149,9 @@ export async function finalizeReport(
   if (problems.length > 0) return { ok: false, problems, warnings }
 
   const submissionPath = job.snapshot.files.find((f) => f.role === 'submission')?.path ?? 'submission'
+  // The model adds findings as it verifies them; the report is read in task order, so store it that way.
+  const taskOrder = flattenTaskIds(structure.assignment.tasks)
+  const byTask = taskComparator(taskOrder)
   const report: Report = ReportSchema.parse({
     version: 1,
     jobId: job.id,
@@ -158,13 +162,17 @@ export async function finalizeReport(
       assignmentLabel: header.assignmentLabel ?? structure.assignment.label,
       ...((header.dueAt ?? structure.assignment.dueAt) ? { dueAt: header.dueAt ?? structure.assignment.dueAt } : {}),
     },
-    formal: findings.filter((f) => f.severity === 'formal'),
+    formal: findings
+      .filter((f) => f.severity === 'formal')
+      .sort((a, b) => byTask(a.taskId, b.taskId)),
     priorComments,
     assessments,
-    findings: findings.filter((f) => f.severity !== 'formal'),
-    verified,
+    findings: findings
+      .filter((f) => f.severity !== 'formal')
+      .sort((a, b) => byTask(a.taskId, b.taskId)),
+    verified: [...verified].sort((a, b) => byTask(a.taskId, b.taskId)),
     summary: { lang: job.input.summaryLang, markdown: summaryMarkdown },
-    taskOrder: flattenTaskIds(structure.assignment.tasks),
+    taskOrder,
   })
   const markdownPath = `report.${report.lang}.md`
   await ws.withLock(async () => {

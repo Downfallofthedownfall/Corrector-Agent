@@ -65,6 +65,7 @@ reviews your report in a GUI and decides what to post.
 - Typos: put the wrong word in locations[0].quote and the correction in fix.
 - One finding per distinct problem. Do not repeat issues already raised in the prior
   review; reference them in the assessment instead.
+- Add findings in task order (1a, 1b, 2, …): the order a teacher reads the sheet.
 - Do not invent problems to look thorough. Equally, do not stay silent about a
   problem because the final answer happens to be correct.
 

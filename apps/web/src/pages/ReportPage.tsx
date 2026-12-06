@@ -8,6 +8,7 @@ import {
   renderSummaryMarkdown,
   type Report,
   type Severity,
+  taskComparator,
 } from '@corrector/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, CircleCheck, Code, Copy, Eye, FileQuestion, MessageSquareQuote, Plus, Save, Trash2, Undo2, X } from 'lucide-react'
@@ -158,7 +159,9 @@ export function ReportPage({ id }: { id: string }) {
     setDraft(next)
     setDirty(true)
   }
-  const all = [...draft.formal, ...draft.findings]
+  // Read and edit in task order, like the rendered report: the model adds findings as it verifies them.
+  const byTask = taskComparator(draft.taskOrder)
+  const all = [...draft.formal, ...draft.findings].sort((a, b) => byTask(a.taskId, b.taskId))
   const changeFinding = (fid: string, patch: Partial<Finding>) => update(repartition(draft, all.map((f) => (f.id === fid ? { ...f, ...patch } : f))))
   const changeAssessment = (aid: string, patch: Partial<Assessment>) =>
     update({ ...draft, assessments: draft.assessments.map((a) => (a.id === aid ? { ...a, ...patch } : a)) })
@@ -309,18 +312,20 @@ export function ReportPage({ id }: { id: string }) {
             </SectionTitle>
             {draft.verified.length === 0 ? <p className="muted small">{t('report.empty')}</p> : null}
             <ul className="plain">
-              {draft.verified.map((v, i) => (
-                <li key={`${v.taskId}-${i}`} className="verified-row">
-                  <Markdown>{v.statement}</Markdown>
-                  <Button
-                    kind="ghost"
-                    size="sm"
-                    icon={Trash2}
-                    ariaLabel={t('common.delete')}
-                    onClick={() => update({ ...draft, verified: draft.verified.filter((_, j) => j !== i) })}
-                  />
-                </li>
-              ))}
+              {[...draft.verified]
+                .sort((a, b) => byTask(a.taskId, b.taskId))
+                .map((v, i) => (
+                  <li key={`${v.taskId}-${i}`} className="verified-row">
+                    <Markdown>{v.statement}</Markdown>
+                    <Button
+                      kind="ghost"
+                      size="sm"
+                      icon={Trash2}
+                      ariaLabel={t('common.delete')}
+                      onClick={() => update({ ...draft, verified: draft.verified.filter((x) => x !== v) })}
+                    />
+                  </li>
+                ))}
             </ul>
           </section>
           <Card title={t('report.add')} icon={Plus}>

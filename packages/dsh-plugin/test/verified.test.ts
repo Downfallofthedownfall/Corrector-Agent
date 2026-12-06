@@ -4,7 +4,7 @@ import { ReportSchema } from '@corrector/core'
 import { describe, expect, it } from 'vitest'
 import { claimHoldsStrictly, claimMatches, parseNumber, roundingHalfUnit, runCompute } from '../src/compute.ts'
 import { finalizeReport } from '../src/finalize.ts'
-import { addVerified, setFormalChecks, setStructure, updateCompleteness, verifiedSupportProblem } from '../src/ops.ts'
+import { addFinding, addVerified, setFormalChecks, setStructure, updateCompleteness, verifiedSupportProblem } from '../src/ops.ts'
 import { JobWorkspace } from '../src/store.ts'
 import { makeTestJob, STRUCTURE } from './helpers.ts'
 
@@ -95,6 +95,32 @@ describe('corrector_add_verified', () => {
 })
 
 describe('corrector_finalize_report', () => {
+  it('stores findings in task order, whatever order the model added them', async () => {
+    const { t, ws, v } = await preparedJob()
+    for (const id of ['1a', '1b', '2']) await updateCompleteness(ws, id, 'answered')
+    await setFormalChecks(ws, [{ id: 'placeholders', passed: true }, { id: 'truncated-content', passed: true }, { id: 'foreign-language-fragments', passed: true }])
+    await runCompute(ws, t.config, { runtime: 'node', script: 'console.log("2 x = 1")', claims: [{ label: '2 x', expected: '1' }] }, null)
+    await addVerified(ws, { taskId: '1a', statement: '1a: $L = 4{,}5\\cdot10^{15}$', verificationId: v.id, claims: ['1a L'] }, { requireClaims: true })
+    const finding = (taskId: string, title: string) => ({
+      taskId,
+      severity: 'error',
+      category: 'derivation',
+      confidence: 'medium',
+      locations: [{ file: 'submission', page: 1, quote: 'F = 0,42 N' }],
+      title,
+      detail: 'Nachrechnen ergibt etwas anderes.',
+      evidence: 'Nachrechnen ergibt $0{,}651$.',
+      fix: '$0{,}651$ einsetzen.',
+    })
+    // Added in verification order, not in the order of the sheet.
+    for (const [id, title] of [['2', 'zwei'], ['1b', 'eins b'], ['1a', 'eins a']] as const) await addFinding(ws, t.job, finding(id, title))
+    const done = await finalizeReport(ws, t.config, t.job, {}, '摘要')
+    expect(done.ok ? [] : done.problems).toEqual([])
+    const report = ReportSchema.parse(JSON.parse(readFileSync(join(ws.dir, 'report.json'), 'utf8')))
+    expect(report.findings.map((f) => f.taskId)).toEqual(['1a', '1b', '2'])
+    expect(report.verified.map((r) => r.taskId)).toEqual(['1a'])
+  })
+
   it('leaves unsupported verified results out of the report with a warning', async () => {
     const { t, ws, v } = await preparedJob()
     for (const id of ['1a', '1b', '2']) await updateCompleteness(ws, id, 'answered')
