@@ -1,3 +1,6 @@
+// Must be the CSS of the KaTeX build that rehype-katex renders with (0.16.x): 0.19 renamed
+// .accent/.overlay to .katex-accent/.katex-overlay, so \vec lost its positioning and fell
+// onto the baseline. apps/web/test/deps.test.ts keeps the two versions equal.
 import 'katex/dist/katex.min.css'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
