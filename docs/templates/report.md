@@ -66,6 +66,7 @@
 ## 渲染规则
 
 - 发现按作业单里的题目顺序排序，同一题内先 🔴 后 🟡
+- 一条发现只说问题、位置和改法：`detail` 一两句（约 250 字符），`evidence` 只留决定性的一行（约 150 字符），`fix` 一句（约 120 字符）；超长时 `corrector_add_finding` 返回警告但不拒绝
 - `status === 'rejected'` 的条目不渲染；置信度低于 `minConfidenceToPublish` 的不渲染（GUI 会显示被过滤掉的数量）
 - `includeTypos: false` 时省略拼写错误汇总
 - 德语报告的小数用逗号（`0{,}65`），英文和中文用点；单位用 `\,\mathrm{…}`

@@ -170,6 +170,13 @@ describe('validateFinding', () => {
     expect(r.errors).toEqual([])
     expect(r.warnings).toHaveLength(1)
   })
+
+  it('warns, without blocking, when a finding is written out at length', () => {
+    const r = validateFinding(baseFinding({ detail: 'x'.repeat(420), evidence: 'e'.repeat(300), fix: 'f'.repeat(220) }), ctx)
+    expect(r.errors).toEqual([])
+    expect(r.warnings).toHaveLength(3)
+    expect(r.warnings[0]).toContain('detail is 420 characters')
+  })
 })
 
 describe('validateAssessment', () => {

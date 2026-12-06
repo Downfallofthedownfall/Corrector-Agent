@@ -17,6 +17,13 @@ export interface FindingValidationContext {
 
 const OBJECTIVE_CATEGORIES = new Set(['completeness', 'formal', 'language'])
 
+/** Soft limits for the text fields of a finding, in characters. */
+const LENGTH_LIMITS = [
+  { field: 'detail', max: 400, target: 250 },
+  { field: 'evidence', max: 250, target: 150 },
+  { field: 'fix', max: 200, target: 120 },
+] as const
+
 /** Rules enforced by `corrector_add_finding` (docs/04-data-model.md). */
 export function validateFinding(f: FindingFields, ctx: FindingValidationContext): ValidationResult {
   const errors: string[] = []
@@ -46,6 +53,12 @@ export function validateFinding(f: FindingFields, ctx: FindingValidationContext)
 
   if (f.severity === 'formal' && f.category !== 'formal') {
     warnings.push("severity 'formal' usually goes with category 'formal'")
+  }
+
+  // The student reads the report: nudge (never block) when a field is written out at length.
+  for (const { field, max, target } of LENGTH_LIMITS) {
+    const text = (f[field] ?? '').trim()
+    if (text.length > max) warnings.push(`${field} is ${text.length} characters: keep it to about ${target} (one or two sentences)`)
   }
 
   const detected = detectLang(`${f.title}\n${f.detail}`)
