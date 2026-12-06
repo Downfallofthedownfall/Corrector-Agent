@@ -64,7 +64,7 @@ vi.mock('@deepseek-ai/dsh-sdk-client', () => {
   return { DeepSeekHarness }
 })
 
-const { runJob } = await import('../src/harness/driver.ts')
+const { runJob, notificationToEvents } = await import('../src/harness/driver.ts')
 const { JobStore } = await import('../src/jobs/store.ts')
 const { loadConfig } = await import('../src/config.ts')
 
@@ -168,5 +168,26 @@ describe('runJob', () => {
     const { config, store, job } = await setup()
     await store.setStatus(job.id, 'running')
     await expect(runJob({ config, store }, job.id)).rejects.toThrow(/cannot be started/)
+  })
+})
+
+describe('notificationToEvents', () => {
+  const notification = (type: string, data: Record<string, unknown>) =>
+    ({ method: 'session.event', params: { event: { type, data } } }) as never
+
+  it('reports each model step, so a long think is visible before any tool call', () => {
+    const started = new Map<string, number>()
+    expect(notificationToEvents(notification('step/start', { turn: 1, step: 6 }), started)).toEqual([{ type: 'agent.step', step: 6 }])
+  })
+
+  it('still maps tool calls and their results', () => {
+    const started = new Map<string, number>()
+    expect(notificationToEvents(notification('tool/call', { callId: 'c1', name: 'corrector_crop', arguments: '{}' }), started)).toEqual([
+      { type: 'tool.call', callId: 'c1', name: 'corrector_crop', argsPreview: '{}' },
+    ])
+    const result = { toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] }
+    expect(notificationToEvents(notification('tool/result', { message: result }), started)).toMatchObject([
+      { type: 'tool.result', callId: 'c1', ok: true, preview: 'ok' },
+    ])
   })
 })

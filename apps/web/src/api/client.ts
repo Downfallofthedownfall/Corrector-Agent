@@ -11,6 +11,8 @@ interface Session {
 }
 
 function readSession(): Session {
+  // Rendered in Node (unit tests, SSR): no page, no session yet.
+  if (typeof document === 'undefined') return { token: '', apiBase: '' }
   const meta = document.querySelector<HTMLMetaElement>('meta[name="corrector-token"]')?.content
   if (meta) return { token: meta, apiBase: '' }
   if (location.hash.startsWith('#token=')) {

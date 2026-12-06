@@ -7,6 +7,8 @@ export type ServerEventBody =
   | { type: 'job.status'; status: JobStatus }
   | { type: 'stage'; stage: StageState }
   | { type: 'agent.text.delta'; text: string }
+  /** The model started generating a step (a long think, before any tool call). */
+  | { type: 'agent.step'; step: number }
   | { type: 'agent.turn.done'; finishReason: string }
   | { type: 'tool.call'; callId: string; name: string; argsPreview: string }
   | { type: 'tool.result'; callId: string; name: string; ok: boolean; preview: string; durationMs: number }

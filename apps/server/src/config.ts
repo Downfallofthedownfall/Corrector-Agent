@@ -16,7 +16,8 @@ export const ServerConfigSchema = z.object({
       /** `deepseek-flash` is the image-capable entry of the DeepSeek catalog. */
       id: z.string().default('deepseek-flash'),
       vision: z.boolean().default(true),
-      reasoningEffort: z.string().optional(),
+      /** Thinking effort; 'high' is the quality/speed balance of the DeepSeek provider (its default too). */
+      reasoningEffort: z.enum(['off', 'low', 'high', 'max']).optional(),
       maxTokens: z.number().int().positive().optional(),
     })
     .default({ provider: 'deepseek-official', id: 'deepseek-flash', vision: true }),
@@ -126,6 +127,8 @@ export async function loadConfig(home = process.env.CORRECTOR_HOME ?? join(homed
   const c = parsed.data
   const config: ServerConfig = {
     ...c,
+    // The DeepSeek provider's own default is 'high' too; pin it so a provider change cannot lower it silently.
+    model: { ...c.model, reasoningEffort: c.model.reasoningEffort ?? 'high' },
     home,
     dshHome: expand(c.dshHome ?? 'dsh-home', home),
     jobsRoot: expand(c.jobsRoot ?? 'jobs', home),

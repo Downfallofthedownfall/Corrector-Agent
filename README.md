@@ -35,7 +35,7 @@ pnpm corrector run --repo <owner/repo|path> --submission <path> --assignment <pa
 模型 API key 可以在 GUI 的设置页填写（只保存在 Corrector home 的 `secrets.json`，权限 600，API 不会返回它；优先于环境变量），也可以用环境变量 `DEEPSEEK_API_KEY` 或 `dsh` 的凭据服务提供，都不写进仓库或 `config.yaml`。本地配置在 `~/.corrector/config.yaml`（可用 `CORRECTOR_HOME` 改位置），例如：
 
 ```yaml
-model: { provider: deepseek-official, id: deepseek-flash, vision: true }
+model: { provider: deepseek-official, id: deepseek-flash, vision: true, reasoningEffort: high }   # high 是质量与速度的均衡
 defaults: { reportLang: de, summaryLang: zh }
 # 纯文本模型时：
 # model: { id: deepseek-v4-pro, vision: false }

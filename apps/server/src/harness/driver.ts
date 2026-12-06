@@ -103,6 +103,10 @@ export function notificationToEvents(n: HarnessNotification, started: Map<string
         },
       ]
     }
+    case 'step/start':
+      // The model began a step: it may think for a minute before its first tool call,
+      // so the GUI needs this to show that something is happening.
+      return [{ type: 'agent.step', step: Number(data.step ?? 0) }]
     case 'turn/end':
       return [{ type: 'agent.turn.done', finishReason: String(data.reason ?? '') }]
     default:

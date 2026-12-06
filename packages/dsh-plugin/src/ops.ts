@@ -214,9 +214,14 @@ async function capForOcr(ws: JobWorkspace, f: FindingFields): Promise<{ fields: 
   return { fields: { ...f, confidence: capConfidence(f.confidence, 'medium') }, capped: true }
 }
 
-/** Models sometimes send "" for a global finding; treat it as null. */
+/** Models sometimes send "" (or the string "null") for a global finding; treat both as null. */
+const NO_TASK = new Set(['', 'null', 'none', 'undefined', 'n/a'])
+
 function normalizeTaskId(input: unknown): unknown {
-  if (input && typeof input === 'object' && (input as { taskId?: unknown }).taskId === '') return { ...input, taskId: null }
+  if (input && typeof input === 'object') {
+    const taskId = (input as { taskId?: unknown }).taskId
+    if (typeof taskId === 'string' && NO_TASK.has(taskId.trim().toLowerCase())) return { ...input, taskId: null }
+  }
   return input
 }
 

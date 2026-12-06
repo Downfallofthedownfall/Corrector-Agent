@@ -86,6 +86,7 @@ type ServerEvent =
   | { type: 'job.status'; status: JobStatus }
   | { type: 'stage'; stage: StageState }
   | { type: 'agent.text.delta'; text: string }            // 助手流式文本
+  | { type: 'agent.step'; step: number }                  // 模型开始生成第 N 步（长时间思考时也有动静）
   | { type: 'agent.turn.done'; finishReason: string }
   | { type: 'tool.call'; callId: string; name: string; argsPreview: string }
   | { type: 'tool.result'; callId: string; name: string; ok: boolean; preview: string; durationMs: number }

@@ -35,10 +35,13 @@ describe('config', () => {
     mkdirSync(home, { recursive: true })
     writeFileSync(join(home, 'config.yaml'), 'model: { id: deepseek-v4-pro, vision: false }\ndefaults: { reportLang: de, summaryLang: zh }\n')
     const config = await loadConfig(home)
-    expect(config.model).toMatchObject({ provider: 'deepseek-official', id: 'deepseek-v4-pro', vision: false })
+    expect(config.model).toMatchObject({ provider: 'deepseek-official', id: 'deepseek-v4-pro', vision: false, reasoningEffort: 'high' })
     expect(config.jobsRoot).toBe(join(home, 'jobs'))
     expect(existsSync(config.dshHome)).toBe(true)
     expect(config.defaults.summaryLang).toBe('zh')
+    // An explicit effort wins over the default.
+    writeFileSync(join(home, 'config.yaml'), 'model: { reasoningEffort: low }\n')
+    expect((await loadConfig(home)).model.reasoningEffort).toBe('low')
   })
 })
 

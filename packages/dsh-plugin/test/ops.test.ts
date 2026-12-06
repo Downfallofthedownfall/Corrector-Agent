@@ -154,12 +154,17 @@ describe('structure and findings', () => {
     await expect(addFinding(ws, t.job, finding({ confidence: 'high' }))).rejects.toThrow(/verificationId/)
     expect((await addFinding(ws, t.job, finding())).id).toBe('f-001')
     expect((await addFinding(ws, t.job, finding({ taskId: null, severity: 'formal', category: 'formal', title: 'Kopfzeile unvollständig' }))).id).toBe('f-002')
+    // Models write the string "null" for a finding that belongs to no task; that is not a task id.
+    const global = await addFinding(ws, t.job, finding({ taskId: 'null', severity: 'formal', category: 'formal', title: 'Ohne Aufgabe' }))
+    expect(global.id).toBe('f-003')
+    expect((await ws.readFindings()).find((f) => f.id === 'f-003')!.taskId).toBeNull()
     const updated = await updateFinding(ws, t.job, 'f-001', { severity: 'notation', category: 'notation' })
     expect(updated.finding.severity).toBe('notation')
     const all = await ws.readFindings()
     expect(all.map((f) => [f.id, f.severity])).toEqual([
       ['f-001', 'notation'],
       ['f-002', 'formal'],
+      ['f-003', 'formal'],
     ])
     await expect(updateFinding(ws, t.job, 'f-404', {})).rejects.toMatchObject({ code: 'UNKNOWN_ID' })
   })

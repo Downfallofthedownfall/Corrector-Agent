@@ -313,6 +313,7 @@ const strings = {
 
   'run.subtitleIdle': { en: 'Not started yet. Starting sends the pages and text to {model}.', de: 'Noch nicht gestartet. Beim Start gehen Seiten und Text an {model}.', zh: '尚未开始。开始后页面和文本会发送给 {model}。' },
   'run.waiting': { en: 'Waiting for the agent…', de: 'Warte auf den Agenten…', zh: '等待 Agent 输出…' },
+  'run.thinking': { en: 'The model is thinking (step {n})', de: 'Das Modell denkt nach (Schritt {n})', zh: '模型思考中（第 {n} 步）' },
   'run.noTools': { en: 'No tool calls yet.', de: 'Noch keine Werkzeugaufrufe.', zh: '还没有工具调用。' },
   'run.elapsed': { en: 'Elapsed {t}', de: 'Dauer {t}', zh: '用时 {t}' },
   'run.findingsLive': { en: '{n} findings so far', de: 'Bisher {n} Befunde', zh: '目前 {n} 条发现' },

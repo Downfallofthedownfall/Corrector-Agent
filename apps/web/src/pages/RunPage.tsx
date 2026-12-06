@@ -137,6 +137,11 @@ export function RunPage({ id }: { id: string }) {
       <div className="run-grid">
         <div className="stack" style={{ gap: 0 }}>
           <Card title={t('run.agent')} icon={Bot}>
+            {live.step && running ? (
+              <p className="muted small" style={{ margin: 0 }} data-testid="agent-step">
+                {t('run.thinking', { n: live.step.index })} · {duration(live.step.at, undefined, now)}
+              </p>
+            ) : null}
             <pre className="agent-text" data-testid="agent-text" ref={textRef}>
               {live.text || (running ? t('run.waiting') : '…')}
             </pre>

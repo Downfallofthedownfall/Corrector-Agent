@@ -32,11 +32,13 @@ export interface JobLiveState {
   pages: { role: string; page: number }[]
   requests: Record<string, OpenRequest>
   publishProgress?: { step: number; total: number; description: string }
+  /** The model step being generated right now (a long think has no text or tool call yet). */
+  step?: { index: number; at: string }
   reportReady: boolean
   errors: { code: string; message: string }[]
 }
 
-const initial: JobLiveState = { connected: false, lastSeq: 0, stages: {}, text: '', tools: [], findings: {}, pages: [], requests: {}, reportReady: false, errors: [] }
+export const initialLiveState: JobLiveState = { connected: false, lastSeq: 0, stages: {}, text: '', tools: [], findings: {}, pages: [], requests: {}, reportReady: false, errors: [] }
 
 type Action = { type: 'connected'; value: boolean } | { type: 'event'; event: ServerEvent } | { type: 'reset' }
 
@@ -50,6 +52,10 @@ export function reduceEvent(state: JobLiveState, event: ServerEvent): JobLiveSta
       return { ...s, stages: { ...s.stages, [event.stage.id]: event.stage } }
     case 'agent.text.delta':
       return { ...s, text: (s.text + event.text).slice(-20_000) }
+    case 'agent.step':
+      return { ...s, step: { index: event.step, at: event.at } }
+    case 'agent.turn.done':
+      return { ...s, step: undefined }
     case 'tool.call':
       return { ...s, tools: [...s.tools, { callId: event.callId, name: event.name, argsPreview: event.argsPreview }].slice(-300) }
     case 'tool.result':
@@ -88,14 +94,14 @@ export function reduceEvent(state: JobLiveState, event: ServerEvent): JobLiveSta
 }
 
 function reducer(state: JobLiveState, action: Action): JobLiveState {
-  if (action.type === 'reset') return initial
+  if (action.type === 'reset') return initialLiveState
   if (action.type === 'connected') return { ...state, connected: action.value }
   return reduceEvent(state, action.event)
 }
 
 /** Live state of one job from /api/jobs/:id/events, reconnecting with ?since=. */
 export function useJobEvents(jobId: string | undefined, onEvent?: (e: ServerEvent) => void): JobLiveState {
-  const [state, dispatch] = useReducer(reducer, initial)
+  const [state, dispatch] = useReducer(reducer, initialLiveState)
   const lastSeq = useRef(0)
   const handler = useRef(onEvent)
   handler.current = onEvent
