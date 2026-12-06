@@ -11,11 +11,11 @@ import {
   StructureSchema,
   VerificationSchema,
 } from '@corrector/core'
-import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { defineTool, type ToolDefinition, type ToolRunContext, type ValueSchemaSpec } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { type Confine, renderVerificationForModel, runCompute } from './compute.ts'
 import type { Config } from './config.ts'
-import { crop, extractText, type FileRole, renderPages } from './extract.ts'
+import { crop, extractText, type FileRole, parsePagesInput, renderPages } from './extract.ts'
 import { finalizeReport } from './finalize.ts'
 import {
   addAssessment,
@@ -58,6 +58,11 @@ const roleParam = {
   description: 'Which input file (default submission). Ignored when `path` is given.',
 } as const
 const pathParam = { type: 'string', description: 'Worktree-relative path (alternative to `role`).' } as const
+// Models send ["1, 2, 3"], ["1"] or "1-6" as readily as [1, 2, 3]; accept them all and normalize in parsePagesInput.
+const pagesParam: ValueSchemaSpec = {
+  oneOf: [{ type: 'array' }, { type: 'string' }, { type: 'number' }],
+  description: '1-based page numbers: [1, 2, 3], "1,2,3", "1-6", or "all".',
+}
 const json = { type: 'json' } as const
 
 const text = (value: unknown) => [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }]
@@ -122,7 +127,7 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
         jobId: jobIdParam,
         role: roleParam,
         path: pathParam,
-        pages: { type: 'array', items: { type: 'integer' }, description: '1-based page numbers; default all.' },
+        pages: pagesParam,
         source: {
           type: 'string',
           enum: ['text-layer', 'ocr'],
@@ -140,11 +145,11 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
       isConcurrencySafe: () => true,
       async execute(args, exec) {
         const { ws, job } = await running(deps, args.jobId)
-        const target: { role?: FileRole; path?: string; pages?: number[]; source?: 'text-layer' | 'ocr' } = {}
+        const target: Parameters<typeof extractText>[3] = {}
         if (args.source) target.source = args.source as 'text-layer' | 'ocr'
         if (args.role) target.role = args.role as FileRole
         if (args.path) target.path = args.path
-        if (args.pages) target.pages = args.pages
+        if (args.pages !== undefined) target.pages = parsePagesInput(args.pages)
         return (await extractText(ws, cfg, job, target, exec.signal)) as never
       },
     }),
@@ -157,11 +162,7 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
         jobId: jobIdParam,
         role: roleParam,
         path: pathParam,
-        pages: {
-          required: true,
-          oneOf: [{ type: 'array', items: { type: 'integer' } }, { type: 'string', const: 'all' }],
-          description: '1-based page numbers, or "all" for short documents.',
-        },
+        pages: { ...pagesParam, required: true },
         quality: { type: 'string', enum: ['overview', 'detail'], required: true },
       },
       output: {
@@ -178,7 +179,7 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
       async execute(args, exec) {
         const { ws, job } = await running(deps, args.jobId)
         const target: Parameters<typeof renderPages>[3] = {
-          pages: args.pages as number[] | 'all',
+          pages: parsePagesInput(args.pages),
           quality: args.quality as 'overview' | 'detail',
         }
         if (args.role) target.role = args.role as FileRole

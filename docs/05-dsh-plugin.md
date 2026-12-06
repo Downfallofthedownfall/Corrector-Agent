@@ -40,8 +40,8 @@ export function apply(ctx: Context, config: Config) {
 |---|---|---|---|---|
 | `corrector_job_info` | 0 | `jobId` | 输入摘要、语言、Domain Pack 检查清单、文件列表、当前完整性矩阵 | 无 |
 | `corrector_list_files` | 0 | `jobId, glob?` | 快照 worktree 里的文件列表 | 无 |
-| `corrector_extract_text` | 1 | `jobId, role \| path, pages?` | 带页码标记的文本 | 缓存到 `text/` |
-| `corrector_render_pages` | 1 | `jobId, role, pages: number[] \| 'all', quality: 'overview' \| 'detail'` | 每页图像（或 OCR 文本），附图片路径 | 写 `pages/` |
+| `corrector_extract_text` | 1 | `jobId, role \| path, pages?`（页码 `[1,2,3]`、`"1,2,3"`、`"1-6"` 或 `"all"`） | 带页码标记的文本 | 缓存到 `text/` |
+| `corrector_render_pages` | 1 | `jobId, role, pages: number[] \| string, quality: 'overview' \| 'detail'` | 每页图像（或 OCR 文本），附图片路径 | 写 `pages/` |
 | `corrector_crop` | 1/4 | `jobId, role, page, bbox, dpi?` | 局部高清图像，附 crop id | 写 `crops/` |
 | `corrector_set_structure` | 2 | `jobId, structure: Structure` | 校验后的结构和未覆盖的小题 | 写 `structure.json` |
 | `corrector_update_completeness` | 2/4 | `jobId, taskId, state, note?` | 更新后的矩阵 | 改写 `structure.json` |

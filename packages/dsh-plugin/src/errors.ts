@@ -14,6 +14,7 @@ export type CorrectorErrorCode =
   | 'OCR_UNAVAILABLE'
   | 'OCR_FAILED'
   | 'TOO_MANY_PAGES'
+  | 'INVALID_PAGES'
   | 'PAGE_OUT_OF_RANGE'
   | 'VALIDATION_FAILED'
   | 'UNKNOWN_ID'

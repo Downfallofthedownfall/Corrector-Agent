@@ -78,6 +78,46 @@ export async function pdfPages(ws: JobWorkspace, cfg: Config, file: ResolvedFile
   return pages
 }
 
+/**
+ * Normalize the page selection of corrector_render_pages / corrector_extract_text.
+ * Models often send ["1, 2, 3"] or ["1"] instead of [1, 2, 3]; accept numbers,
+ * numeric strings, comma/space lists, inclusive ranges and "all", and reject
+ * anything else with a message the model can act on.
+ */
+export function parsePagesInput(value: unknown): number[] | 'all' {
+  const parts = Array.isArray(value) ? value : [value]
+  const invalid = (detail: string): never => {
+    throw new CorrectorToolError(`pages: ${detail}; use page numbers like [1, 2, 3], "1,2,3", "1-6" or "all"`, 'INVALID_PAGES')
+  }
+  const pages: number[] = []
+  for (const part of parts) {
+    if (typeof part === 'string' && part.trim().toLowerCase() === 'all') return 'all'
+    const tokens =
+      typeof part === 'number'
+        ? [String(part)]
+        : typeof part === 'string'
+          ? part.replace(/\s*[-–]\s*/g, '-').split(/[,;\s]+/)
+          : invalid(`expected a number or string, got ${JSON.stringify(part) ?? String(part)}`)
+    for (const token of tokens) {
+      if (token.length === 0) continue
+      const range = /^(\d+)\s*[-–]\s*(\d+)$/.exec(token)
+      if (range) {
+        const from = Number(range[1])
+        const to = Number(range[2])
+        if (to < from) invalid(`range "${token}" is descending (write ${to}-${from})`)
+        if (to - from > 1000) invalid(`range "${token}" is too large (pass the pages you need, or "all")`)
+        for (let page = from; page <= to; page++) pages.push(page)
+        continue
+      }
+      if (!/^\d+$/.test(token)) invalid(`"${token}" is not a page number`)
+      pages.push(Number(token))
+    }
+  }
+  if (pages.length === 0) invalid('no page numbers given')
+  for (const page of pages) if (!Number.isInteger(page) || page < 1) invalid(`${page} is not a positive integer`)
+  return [...new Set(pages)].sort((a, b) => a - b)
+}
+
 function selectPages(total: number, pages: number[] | 'all' | undefined): number[] {
   if (pages === undefined || pages === 'all') return Array.from({ length: total }, (_, i) => i + 1)
   for (const p of pages) {
@@ -125,7 +165,7 @@ export async function extractText(
   ws: JobWorkspace,
   cfg: Config,
   job: Job,
-  target: { role?: FileRole; path?: string; pages?: number[]; source?: 'text-layer' | 'ocr' },
+  target: { role?: FileRole; path?: string; pages?: number[] | 'all'; source?: 'text-layer' | 'ocr' },
   signal?: AbortSignal,
   deps: ExtractDeps = {},
 ): Promise<ExtractTextResult> {
@@ -219,9 +259,10 @@ export async function renderPages(
   const role = target.role ?? 'submission'
   const dirKey = target.path ? `file-${cacheKey(file.path)}` : role
   const limitPages = (count: number) => {
-    if (count > cfg.render.maxPagesPerCall) {
+    const max = cfg.render.maxPagesPerCall
+    if (count > max) {
       throw new CorrectorToolError(
-        `at most ${cfg.render.maxPagesPerCall} pages per call (asked for ${count}); request them in batches`,
+        `at most ${max} pages per call (asked for ${count}); request them in batches, e.g. "1-${max}" then "${max + 1}-${count}"`,
         'TOO_MANY_PAGES',
       )
     }

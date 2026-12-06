@@ -92,6 +92,19 @@ describe('plugin inside a dsh tool registry', () => {
     expect(added).toEqual({ isError: false, text: 'f-001 added.' })
   })
 
+  it('accepts comma lists, numeric strings and ranges as page batches', async () => {
+    const t = makeTestJob()
+    const ctx = await assemble({ ...t.config })
+    for (const pages of [['1'], ['1, 2'], [1, 2], '1-2', 1, 'all']) {
+      const r = await call(ctx, 'corrector_render_pages', { jobId: t.job.id, role: 'submission', pages, quality: 'overview' })
+      expect(r.isError, `${JSON.stringify(pages)}: ${r.text}`).toBe(false)
+      expect(r.text).toContain('rendered')
+    }
+    const bad = await call(ctx, 'corrector_render_pages', { jobId: t.job.id, role: 'submission', pages: ['seite eins'], quality: 'overview' })
+    expect(bad.isError).toBe(true)
+    expect(bad.text).toContain('not a page number')
+  })
+
   it('denies GitHub writes before any tool body runs', async () => {
     const t = makeTestJob()
     const ctx = await assemble({ ...t.config })
