@@ -30,6 +30,7 @@ export type PublishErrorCode =
   | 'FORBIDDEN'
   | 'PLAN_MISMATCH'
   | 'BRANCH_EXISTS'
+  | 'BASE_MOVED'
   | 'UNSAFE_BRANCH'
   | 'NO_REPO_CACHE'
   | 'STEP_FAILED'

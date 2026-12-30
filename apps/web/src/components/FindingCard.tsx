@@ -127,6 +127,20 @@ export function FindingCard({ jobId, finding, onChange }: { jobId: string; findi
               <Markdown>{finding.fix}</Markdown>
             </>
           ) : null}
+          {finding.codeEdits?.length ? (
+            <>
+              <div className="label">{t('report.codeEdits')}</div>
+              {finding.codeEdits.map((codeEdit, i) => (
+                <div key={`${codeEdit.file}-${i}`}>
+                  <div className="mono small">
+                    {codeEdit.file}
+                    {codeEdit.cell !== undefined ? ` · ${t('report.cell', { n: codeEdit.cell })}` : `:${codeEdit.startLine}-${codeEdit.endLine}`}
+                  </div>
+                  <pre className="code">{codeEdit.replacement}</pre>
+                </div>
+              ))}
+            </>
+          ) : null}
         </div>
       )}
       <footer className="finding-actions">

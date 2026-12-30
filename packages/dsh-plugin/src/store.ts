@@ -167,12 +167,12 @@ export class JobWorkspace {
     const root = await realpath(job.snapshot.worktreePath)
     const target = resolve(root, path)
     if (!isInside(root, target)) {
-      throw new CorrectorToolError(`'${path}' is outside the repository worktree`, 'PATH_OUTSIDE_WORKTREE')
+      throw new CorrectorToolError(`'${path}' is outside the input snapshot`, 'PATH_OUTSIDE_WORKTREE')
     }
-    if (!existsSync(target)) throw new CorrectorToolError(`'${path}' does not exist in the worktree`, 'FILE_NOT_FOUND')
+    if (!existsSync(target)) throw new CorrectorToolError(`'${path}' does not exist in the input snapshot`, 'FILE_NOT_FOUND')
     const real = await realpath(target)
     if (!isInside(root, real)) {
-      throw new CorrectorToolError(`'${path}' links outside the repository worktree`, 'PATH_OUTSIDE_WORKTREE')
+      throw new CorrectorToolError(`'${path}' links outside the input snapshot`, 'PATH_OUTSIDE_WORKTREE')
     }
     return real
   }

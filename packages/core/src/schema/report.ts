@@ -64,7 +64,18 @@ export const PublishPlanSchema = z.object({
   mode: FeedbackModeSchema,
   targetLabel: z.string(),
   bodyMarkdown: z.string(),
-  extraFiles: z.array(z.object({ path: z.string(), content: z.string() })).optional(),
+  extraFiles: z
+    .array(
+      z.object({
+        path: z.string(),
+        content: z.string(),
+        /** How the GUI previews it: report Markdown, a whole code file, or a diff. */
+        kind: z.enum(['markdown', 'code', 'diff']).optional(),
+        /** Human-readable preview (a unified diff for code changes). */
+        preview: z.string().optional(),
+      }),
+    )
+    .optional(),
   /** Files written to `<tmp>/<name>` before the steps run (bodies, JSON payloads). */
   tempFiles: z.array(z.object({ name: z.string().regex(/^[\w.-]+$/), content: z.string() })).optional(),
   steps: z.array(PlannedCommandSchema),

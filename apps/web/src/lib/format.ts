@@ -1,7 +1,10 @@
 import { basename, type Job, type Lang } from '@corrector/core'
 
-export function repoLabel(job: Job): string {
-  return job.input.repo.kind === 'github' ? `${job.input.repo.owner}/${job.input.repo.repo}` : basename(job.input.repo.path)
+export function repoLabel(job: Job, uploadedLabel = 'Uploaded files'): string {
+  const repo = job.input.repo
+  if (repo.kind === 'github') return `${repo.owner}/${repo.repo}`
+  if (repo.kind === 'upload') return uploadedLabel
+  return basename(repo.path)
 }
 
 export function submissionPath(job: Job): string {
@@ -9,6 +12,10 @@ export function submissionPath(job: Job): string {
 }
 
 export function jobTitle(job: Job): string {
+  if (job.input.repo.kind === 'upload') {
+    const first = job.snapshot.files.find((file) => file.role === 'submission')?.path
+    if (first) return basename(first)
+  }
   return basename(submissionPath(job)) || submissionPath(job)
 }
 
@@ -32,6 +39,20 @@ export function duration(start?: string, end?: string, now = Date.now()): string
   const minutes = Math.floor(ms / 60_000)
   const seconds = Math.round((ms % 60_000) / 1000)
   return seconds ? `${minutes} min ${seconds} s` : `${minutes} min`
+}
+
+/** Human-readable byte count, e.g. "12.4 MB". */
+export function formatBytes(bytes: number, lang: Lang = 'en'): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  const text = unit === 0 ? String(Math.round(value)) : new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(value)
+  return `${text} ${units[unit]}`
 }
 
 export const ACTIVE_STATUSES = new Set(['queued', 'running', 'awaiting-input', 'publishing'])

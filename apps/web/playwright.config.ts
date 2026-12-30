@@ -6,6 +6,8 @@ export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
   retries: process.env.CI ? 1 : 0,
+  // The tests share one backend store; parallel workers on Windows can race on job.json renames.
+  ...(process.env.CI ? {} : { workers: 1 }),
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     // Locally an installed browser can be used (PW_CHANNEL=msedge|chrome); CI installs chromium.

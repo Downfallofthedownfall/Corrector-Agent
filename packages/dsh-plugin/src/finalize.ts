@@ -12,6 +12,7 @@ import {
   type VerifiedResult,
 } from '@corrector/core'
 import { requiredFormalCheckIds } from '@corrector/domain-packs'
+import { validateCodeEdits } from './code-edits.ts'
 import type { Config } from './config.ts'
 import { loadJobContext, notChecked, verifiedSupportProblem } from './ops.ts'
 import type { JobWorkspace } from './store.ts'
@@ -97,7 +98,12 @@ export async function finalizeReport(
   for (const f of findings) {
     if (f.status === 'rejected') continue
     const { id: _id, version: _v, status: _s, origin: _o, ...fields } = f
-    const result = validateFinding(fields, ctx)
+    // Code edits are checked against the submission files again: a stale line range or a
+    // notebook cell that no longer exists must not reach a publish plan.
+    const checked = await validateCodeEdits(ws, job, pack, fields)
+    for (const e of checked.errors) problems.push(`${f.id}: ${e}`)
+    for (const w of checked.warnings) warnings.push(`${f.id}: ${w}`)
+    const result = validateFinding(checked.fields, ctx)
     for (const e of result.errors) problems.push(`${f.id}: ${e}`)
     for (const w of result.warnings) warnings.push(`${f.id}: ${w}`)
   }

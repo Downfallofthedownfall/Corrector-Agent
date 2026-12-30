@@ -39,11 +39,15 @@ export const RepoRefSchema = z.discriminatedUnion('kind', [
     /** Branch, tag or commit of a local git repository (default: HEAD). */
     ref: z.string().min(1).optional(),
   }),
+  z.object({
+    kind: z.literal('upload'),
+    /** Files sent from the browser; snapshot.worktreePath holds their private copy. */
+  }),
 ])
 export type RepoRef = z.infer<typeof RepoRefSchema>
 
 export const FileRefSchema = z.object({
-  /** Relative to the repository root. */
+  /** Relative to the repository root (or to the uploaded snapshot root). */
   path: z.string().min(1),
   /** Resolved blob/commit SHA, for reproducibility. */
   sha: z.string().optional(),
@@ -61,6 +65,8 @@ export const LocationSchema = z.object({
   bbox: z.tuple([unit, unit, unit, unit]).optional(),
   /** For text files, 1-based. */
   line: z.number().int().min(1).optional(),
+  /** For Jupyter notebooks, 1-based cell index (as printed by corrector_extract_text). */
+  cell: z.number().int().min(1).optional(),
   /** Excerpt of the original (formulas may be LaTeX). */
   quote: z.string().optional(),
 })

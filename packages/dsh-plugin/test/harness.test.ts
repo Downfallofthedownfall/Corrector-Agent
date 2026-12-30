@@ -9,7 +9,7 @@ import * as nativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import * as tools from '@deepseek-ai/dsh-tools'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as plugin from '../src/index.ts'
-import { makeTestJob, STRUCTURE } from './helpers.ts'
+import { makeProgrammingJob, makeTestJob, STRUCTURE } from './helpers.ts'
 
 let root: Context | undefined
 afterEach(async () => {
@@ -103,6 +103,30 @@ describe('plugin inside a dsh tool registry', () => {
     const bad = await call(ctx, 'corrector_render_pages', { jobId: t.job.id, role: 'submission', pages: ['seite eins'], quality: 'overview' })
     expect(bad.isError).toBe(true)
     expect(bad.text).toContain('not a page number')
+  })
+
+  it('accepts code edits through the tool parameter schema of a programming job', async () => {
+    const t = makeProgrammingJob()
+    const ctx = await assemble({ ...t.config })
+    await call(ctx, 'corrector_set_structure', { jobId: t.job.id, structure: STRUCTURE })
+    const args = {
+      jobId: t.job.id,
+      taskId: '1b',
+      severity: 'error',
+      category: 'result',
+      confidence: 'medium',
+      locations: [{ file: 'submission', line: 3 }],
+      title: 'Median bei gerader Anzahl falsch',
+      detail: 'Bei gerader Länge wird nur das obere mittlere Element zurückgegeben.',
+      evidence: 'median([4, 1, 3, 2]) liefert 3 statt 2,5.',
+      fix: 'Die beiden mittleren Werte mitteln.',
+      codeEdits: [{ file: 'submission/stats.py', startLine: 2, endLine: 3, replacement: '    ordered = sorted(values)\n    return ordered[len(ordered) // 2]' }],
+    }
+    const added = await call(ctx, 'corrector_add_finding', args)
+    expect(added.isError, added.text).toBe(false)
+    const bad = await call(ctx, 'corrector_add_finding', { ...args, codeEdits: [{ file: 'submission/stats.py', startLine: 9, endLine: 9, replacement: 'x' }] })
+    expect(bad.isError).toBe(true)
+    expect(bad.text).toContain('out of range')
   })
 
   it('denies GitHub writes before any tool body runs', async () => {

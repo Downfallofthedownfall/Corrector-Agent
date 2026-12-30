@@ -38,15 +38,15 @@ export function apply(ctx: Context, config: Config) {
 
 | 工具 | 阶段 | 参数（要点） | 返回（规范值） | 副作用 |
 |---|---|---|---|---|
-| `corrector_job_info` | 0 | `jobId` | 输入摘要、语言、Domain Pack 检查清单、文件列表、当前完整性矩阵 | 无 |
+| `corrector_job_info` | 0 | `jobId` | 输入摘要、语言、`submissionKind` 与读取指引、Domain Pack 检查清单、文件列表、当前完整性矩阵 | 无 |
 | `corrector_list_files` | 0 | `jobId, glob?` | 快照 worktree 里的文件列表 | 无 |
-| `corrector_extract_text` | 1 | `jobId, role \| path, pages?`（页码 `[1,2,3]`、`"1,2,3"`、`"1-6"` 或 `"all"`） | 带页码标记的文本 | 缓存到 `text/` |
-| `corrector_render_pages` | 1 | `jobId, role, pages: number[] \| string, quality: 'overview' \| 'detail'` | 每页图像（或 OCR 文本），附图片路径 | 写 `pages/` |
-| `corrector_crop` | 1/4 | `jobId, role, page, bbox, dpi?` | 局部高清图像，附 crop id | 写 `crops/` |
+| `corrector_extract_text` | 1 | `jobId, role \| path, pages?, lineNumbers?`（页码 `[1,2,3]`、`"1,2,3"`、`"1-6"` 或 `"all"`） | 文本：源码可带行号，notebook 按 cell 返回代码和输出，PDF 带页码标记 | 缓存到 `text/` |
+| `corrector_render_pages` | 1 | `jobId, role, pages: number[] \| string, quality: 'overview' \| 'detail'` | 每页图像（或 OCR 文本），附图片路径；**只接受 PDF 和图片**，文本/代码/notebook 返回 `VISION_NOT_NEEDED` | 写 `pages/` |
+| `corrector_crop` | 1/4 | `jobId, role, page, bbox, dpi?` | 局部高清图像，附 crop id（仅 PDF） | 写 `crops/` |
 | `corrector_set_structure` | 2 | `jobId, structure: Structure` | 校验后的结构和未覆盖的小题 | 写 `structure.json` |
 | `corrector_update_completeness` | 2/4 | `jobId, taskId, state, note?` | 更新后的矩阵 | 改写 `structure.json` |
 | `corrector_compute` | 5 | `jobId, runtime: 'python' \| 'node', script, claims?: {label, expected, tolerance?}[]` | `Verification` | 写 `verification/` |
-| `corrector_add_finding` | 4/5 | `Finding` 去掉 `id/status/origin` 后的字段 | `{ id }` 或校验错误 | 追加 `findings.jsonl` |
+| `corrector_add_finding` | 4/5 | `Finding` 去掉 `id/status/origin` 后的字段；编程作业可带 `codeEdits` | `{ id }` 或校验错误 | 追加 `findings.jsonl` |
 | `corrector_update_finding` | 4–7 | `jobId, id, patch` | 更新后的 Finding | 改写 `findings.jsonl` |
 | `corrector_get_prior_review` | 6 | `jobId` | intake 时抓取的初审原文（正文和评论） | 无（**不联网**，读快照） |
 | `corrector_set_prior_comments` | 6 | `jobId, comments: PriorComment[]` | 带 id 的列表 | 写 `prior.json` |
@@ -63,6 +63,7 @@ export function apply(ctx: Context, config: Config) {
 - 每条 `error` 都有 `evidence`
 - 每条 `PriorComment` 都有对应的 `Assessment`；`asksAgent` 为 true 的必须有 `answer`
 - 如果 Domain Pack 开启了 `numeric: true`，每道有数值结果的题至少有一条 `Verification`，或一条 `VerifiedResult`
+- 每条 `codeEdits` 仍指向提交文件，行号/cell 在范围内，且同一文件的行区间不重叠
 - 报告语言的软检查（只给警告）
 
 ### "已核对无误"必须有复核支撑
@@ -108,6 +109,10 @@ ctx.tools.register(defineTool({
   },
 }))
 ```
+
+### 代码与 notebook 不走视觉
+
+`corrector_job_info` 返回 `submissionKind`（`notebook`、`code`、`document`、`image`、`mixed`）和对应的读取指引。notebook 由 `corrector_extract_text` 解析成 cell 文本（markdown、代码、输出；图片输出只给 MIME 和字节数），代码文件可带行号读取。对这两类调用 `corrector_render_pages` 会得到 `VISION_NOT_NEEDED`，不会渲染、OCR 或消耗视觉 token。只有 `document` / `image` / `mixed` 里的 PDF 和图片才需要页面图像；PDF 也可以交给 DeepSeek 文件 OCR（`source: "ocr"`），无需本地 Poppler。
 
 ### 图像返回方式
 
@@ -166,6 +171,7 @@ Domain Pack 的内容由 `corrector_job_info` 按需返回，**不**全部塞进
 ```text
 Grade job {jobId}.
 Follow the Corrector workflow (stages 1–7). Start with corrector_job_info.
+Read the submission as corrector_job_info.submissionKind says: code and notebooks are text (corrector_extract_text; never render them); only PDFs and images are pages.
 Report language: {reportLang}. Operator summary language: {summaryLang}.
 Prior review: {present|absent}. Domain pack: {pack}.
 Do not publish anything; finish by calling corrector_finalize_report.

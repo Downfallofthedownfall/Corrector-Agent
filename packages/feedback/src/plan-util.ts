@@ -49,8 +49,8 @@ export function slugify(text: string): string {
   )
 }
 
-/** Short PR/issue body in the report language: intro, counts, top errors, link. */
-export function summaryBody(report: Report, options: JobOptions, link?: string): string {
+/** Short PR/issue body in the report language: intro, counts, top errors, extra sections, link. */
+export function summaryBody(report: Report, options: JobOptions, link?: string, extraSections: string[] = []): string {
   const lang = report.lang
   const items = publishableItems(report, options)
   const lines = [
@@ -70,6 +70,7 @@ export function summaryBody(report: Report, options: JobOptions, link?: string):
     for (const f of items.errors.slice(0, 8)) lines.push(`- 🔴 ${f.taskId ? `**${f.taskId})** ` : ''}${f.title}`)
     if (items.errors.length > 8) lines.push(`- …`)
   }
+  for (const section of extraSections) if (section.trim()) lines.push('', section.trim())
   if (link) lines.push('', t(lang, 'pr.fullReport', { path: link }))
   return lines.join('\n')
 }

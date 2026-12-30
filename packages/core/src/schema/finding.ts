@@ -21,6 +21,39 @@ export type Category = z.infer<typeof CategorySchema>
 export const ReviewStatusSchema = z.enum(['proposed', 'accepted', 'rejected', 'edited'])
 export type ReviewStatus = z.infer<typeof ReviewStatusSchema>
 
+/**
+ * One concrete change to a submission file, proposed by the reviewer and applied only
+ * after a human confirms the publish plan (docs/06). Plain text files are edited by
+ * inclusive 1-based line range; notebooks by 1-based cell (the whole cell source is
+ * replaced). Exactly one of the two addressing modes is used.
+ */
+export const CodeEditSchema = z.object({
+  /** Worktree-relative submission file path, or 'submission' when it is the only one. */
+  file: z.string().min(1),
+  /** First replaced line (1-based, inclusive). */
+  startLine: z.number().int().min(1).optional(),
+  /** Last replaced line (1-based, inclusive). */
+  endLine: z.number().int().min(1).optional(),
+  /** Notebook cell (1-based, as printed by corrector_extract_text). */
+  cell: z.number().int().min(1).optional(),
+  /** Exact new content: the replacement lines, or the whole new cell source. */
+  replacement: z.string(),
+})
+export type CodeEdit = z.infer<typeof CodeEditSchema>
+
+/** Shape errors of one code edit that do not need the file contents. */
+export function codeEditShapeProblem(edit: CodeEdit): string | null {
+  const cell = edit.cell !== undefined
+  const lines = edit.startLine !== undefined || edit.endLine !== undefined
+  if (cell && lines) return 'use either startLine/endLine or cell, not both'
+  if (!cell && !lines) return 'needs startLine and endLine, or cell for a notebook'
+  if (lines) {
+    if (edit.startLine === undefined || edit.endLine === undefined) return 'needs both startLine and endLine'
+    if (edit.endLine < edit.startLine) return `endLine ${edit.endLine} is before startLine ${edit.startLine}`
+  }
+  return null
+}
+
 /** Fields the agent supplies when it adds a finding (no id/status/origin). */
 export const FindingFieldsSchema = z.object({
   /** null = global (e.g. missing header). */
@@ -39,6 +72,11 @@ export const FindingFieldsSchema = z.object({
   fix: z.string().optional(),
   /** Required for errors without `fix`: why no fix can be given. */
   noFixReason: z.string().optional(),
+  /**
+   * Exact code changes for this finding (programming submissions only). The publisher
+   * applies them to the review branch after the human confirms the plan.
+   */
+  codeEdits: z.array(CodeEditSchema).optional(),
   verificationIds: z.array(z.string()).optional(),
   /** Id of the PriorComment this overlaps with. */
   relatesToPrior: z.string().optional(),

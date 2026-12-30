@@ -93,6 +93,106 @@ describe('security', () => {
   })
 })
 
+describe('local file uploads over HTTP', () => {
+  it('creates a job from uploaded files and removes the snapshot when the job is deleted', async () => {
+    const input = {
+      reportLang: 'de',
+      summaryLang: 'de',
+      feedback: { mode: 'gui' },
+    }
+    const form = new FormData()
+    form.append('input', JSON.stringify(input))
+    form.append('submissionPaths', JSON.stringify(['answers/Physik W45.pdf', 'notes.txt']))
+    form.append('assignment', new File(['%PDF-1.4 assignment'], 'Blatt 04.pdf', { type: 'application/pdf' }))
+    form.append('submission', new File(['%PDF-1.4 submission'], 'submission.pdf', { type: 'application/pdf' }))
+    form.append('submission', new File(['notes'], 'notes.txt', { type: 'text/plain' }))
+    const res = await fetch(`${server.url}/api/jobs/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${server.token}` },
+      body: form,
+    })
+    const text = await res.text()
+    expect(res.status, text).toBe(201)
+    const job = JSON.parse(text) as {
+      id: string
+      input: { repo: unknown; assignment: unknown; submission: unknown }
+      snapshot: { worktreePath: string; files: { role: string; path: string; sha256: string }[] }
+    }
+    expect(job.input.repo).toEqual({ kind: 'upload' })
+    expect(job.input.submission).toEqual({ dir: 'submission' })
+    expect(job.input.assignment).toEqual({ path: 'assignment/Blatt 04.pdf' })
+    expect(job.snapshot.files.map((file) => [file.role, file.path])).toEqual([
+      ['submission', 'submission/answers/Physik W45.pdf'],
+      ['submission', 'submission/notes.txt'],
+      ['assignment', 'assignment/Blatt 04.pdf'],
+    ])
+    expect(job.snapshot.files.every((file) => /^[0-9a-f]{64}$/.test(file.sha256))).toBe(true)
+    expect(existsSync(join(job.snapshot.worktreePath, 'submission', 'answers', 'Physik W45.pdf'))).toBe(true)
+
+    const badForm = new FormData()
+    badForm.append('input', JSON.stringify(input))
+    badForm.append('submissionPaths', JSON.stringify(['../outside.pdf']))
+    badForm.append('assignment', new File(['task'], 'task.pdf'))
+    badForm.append('submission', new File(['submission'], 'submission.pdf'))
+    const bad = await fetch(`${server.url}/api/jobs/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${server.token}` },
+      body: badForm,
+    })
+    expect(bad.status).toBe(400)
+    expect(((await bad.json()) as { error: { code: string } }).error.code).toBe('UPLOAD_INVALID')
+
+    const snapshot = job.snapshot.worktreePath
+    const deleted = await fetch(`${server.url}/api/jobs/${job.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${server.token}` },
+    })
+    expect(deleted.status).toBe(200)
+    expect(existsSync(snapshot)).toBe(false)
+  })
+
+  it('reports and clears the local cache while keeping job results', async () => {
+    const form = new FormData()
+    form.append(
+      'input',
+      JSON.stringify({
+        reportLang: 'en',
+        summaryLang: 'en',
+        feedback: { mode: 'gui' },
+      }),
+    )
+    form.append('submissionPaths', JSON.stringify(['answer.pdf']))
+    form.append('assignment', new File(['task'], 'task.pdf'))
+    form.append('submission', new File(['answer'], 'answer.pdf'))
+    const created = await fetch(`${server.url}/api/jobs/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${server.token}` },
+      body: form,
+    })
+    expect(created.status).toBe(201)
+    const job = (await created.json()) as { id: string; snapshot: { worktreePath: string } }
+    const jobDir = join(testConfig.jobsRoot, job.id)
+    mkdirSync(join(jobDir, 'pages'), { recursive: true })
+    writeFileSync(join(jobDir, 'pages', 'p-001.png'), Buffer.alloc(1024, 1))
+    writeFileSync(join(jobDir, 'report.json'), '{"kept":true}')
+
+    const usage = await api<{ bytes: number; files: number; activeJobs: number }>('GET', '/api/cache')
+    expect(usage.status).toBe(200)
+    expect(usage.data.bytes).toBeGreaterThan(1024)
+    expect(usage.data.activeJobs).toBe(0)
+
+    const cleared = await api<{ freedBytes: number; freedFiles: number }>('POST', '/api/cache/clear')
+    expect(cleared.status).toBe(200)
+    expect(cleared.data.freedBytes).toBeGreaterThan(1024)
+    expect(existsSync(job.snapshot.worktreePath)).toBe(false)
+    expect(existsSync(join(jobDir, 'pages'))).toBe(false)
+    expect(existsSync(join(jobDir, 'report.json'))).toBe(true)
+    expect((await api<{ bytes: number }>('GET', '/api/cache')).data.bytes).toBe(0)
+
+    expect((await api('DELETE', `/api/jobs/${job.id}`)).status).toBe(200)
+  })
+})
+
 describe('job lifecycle over HTTP and WebSocket', () => {
   it('runs a job, bridges the approval, publishes and withdraws', async () => {
     const created = await api<{ id: string; status: string }>('POST', '/api/jobs', {

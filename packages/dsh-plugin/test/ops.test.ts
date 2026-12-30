@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ReportSchema } from '@corrector/core'
 import { describe, expect, it } from 'vitest'
@@ -19,7 +19,7 @@ import {
   updateFinding,
 } from '../src/ops.ts'
 import { JobWorkspace } from '../src/store.ts'
-import { makeTestJob, STRUCTURE } from './helpers.ts'
+import { makeProgrammingJob, makeTestJob, STRUCTURE } from './helpers.ts'
 
 const finding = (patch: Record<string, unknown> = {}) => ({
   taskId: '1a',
@@ -33,6 +33,8 @@ const finding = (patch: Record<string, unknown> = {}) => ({
   fix: '$0{,}651$ einsetzen.',
   ...patch,
 })
+
+/** A programming job whose submission is a small Python file. */
 
 describe('workspace and job state', () => {
   it('refuses unknown, malformed and non-running jobs', async () => {
@@ -50,6 +52,27 @@ describe('workspace and job state', () => {
     expect(info.domainPack?.checklist).toContain('normal force')
     expect(info.requiredFormalChecks).toEqual(['placeholders', 'truncated-content', 'foreign-language-fragments'])
     expect(info.priorReview).toBe('absent')
+    expect(info.submissionKind).toBe('document')
+    expect(info.submissionReading).toContain('page images')
+  })
+
+  it('tells the model to read a programming submission as code, without rendering', async () => {
+    const t = makeProgrammingJob()
+    const ws = JobWorkspace.open(t.jobsRoot, t.job.id)
+    const info = await jobInfo(ws, t.config, t.job)
+    expect(info.submissionKind).toBe('code')
+    expect(info.submissionReading).toContain('Do NOT call corrector_render_pages')
+    expect(info.domainPack?.allowSubmissionCode).toBe(true)
+  })
+
+  it('infers the programming pack from source files when the job uses auto', async () => {
+    const t = makeProgrammingJob()
+    const job = { ...t.job, input: { ...t.job.input, domainPack: undefined } }
+    writeFileSync(join(t.jobsRoot, t.job.id, 'job.json'), JSON.stringify(job, null, 2))
+    const ws = JobWorkspace.open(t.jobsRoot, t.job.id)
+    const info = await jobInfo(ws, t.config, job)
+    expect(info.domainPack?.id).toBe('programming')
+    expect(info.submissionKind).toBe('code')
   })
 
   it('lists worktree files with a glob', async () => {
@@ -175,6 +198,52 @@ describe('structure and findings', () => {
     await setStructure(ws, STRUCTURE)
     const ids = await Promise.all(Array.from({ length: 10 }, () => addFinding(ws, t.job, finding())))
     expect(new Set(ids.map((r) => r.id)).size).toBe(10)
+  })
+})
+
+describe('code edits', () => {
+  it('canonicalizes the submission alias and checks line ranges', async () => {
+    const t = makeProgrammingJob()
+    const ws = JobWorkspace.open(t.jobsRoot, t.job.id)
+    await setStructure(ws, STRUCTURE)
+    const created = await addFinding(
+      ws,
+      t.job,
+      finding({ codeEdits: [{ file: 'submission', startLine: 2, endLine: 3, replacement: '    ordered = sorted(values)\n    return ordered[len(ordered) // 2]' }] }),
+      'agent',
+      t.config,
+    )
+    const stored = (await ws.readFindings()).find((f) => f.id === created.id)!
+    expect(stored.codeEdits?.[0]?.file).toBe('submission/stats.py')
+    await expect(
+      addFinding(ws, t.job, finding({ codeEdits: [{ file: 'submission/stats.py', startLine: 9, endLine: 10, replacement: 'x' }] }), 'agent', t.config),
+    ).rejects.toThrow(/out of range/)
+    await expect(
+      addFinding(ws, t.job, finding({ codeEdits: [{ file: 'submission/stats.py', cell: 1, replacement: 'x' }] }), 'agent', t.config),
+    ).rejects.toThrow(/only for notebooks/)
+    await expect(
+      addFinding(
+        ws,
+        t.job,
+        finding({
+          codeEdits: [
+            { file: 'submission/stats.py', startLine: 1, endLine: 2, replacement: 'a' },
+            { file: 'submission/stats.py', startLine: 2, endLine: 3, replacement: 'b' },
+          ],
+        }),
+        'agent',
+        t.config,
+      ),
+    ).rejects.toThrow(/overlaps/)
+  })
+
+  it('refuses code edits when the domain pack does not allow submission code', async () => {
+    const t = makeTestJob()
+    const ws = JobWorkspace.open(t.jobsRoot, t.job.id)
+    await setStructure(ws, STRUCTURE)
+    await expect(
+      addFinding(ws, t.job, finding({ codeEdits: [{ file: 'submission', startLine: 1, endLine: 1, replacement: 'x' }] }), 'agent', t.config),
+    ).rejects.toThrow(/allow submission code/)
   })
 })
 

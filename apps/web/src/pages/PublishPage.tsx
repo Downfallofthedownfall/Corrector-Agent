@@ -57,9 +57,12 @@ function PlanView({ plan }: { plan: PublishPlan }) {
         )}
       </div>
       {plan.extraFiles?.map((f) => (
-        <details key={f.path} className="prior">
-          <summary className="mono small">{f.path}</summary>
-          <Markdown>{f.content}</Markdown>
+        <details key={f.path} className="prior" open={f.kind === 'code'}>
+          <summary className="mono small">
+            {f.path}
+            {f.kind === 'code' ? ` — ${t('publish.codeFix')}` : ''}
+          </summary>
+          {f.kind === 'code' || f.kind === 'diff' ? <pre className="code">{f.preview ?? f.content}</pre> : <Markdown>{f.content}</Markdown>}
         </details>
       ))}
       <details open={plan.mode !== 'pr'} className="prior">

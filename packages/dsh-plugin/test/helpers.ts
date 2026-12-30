@@ -104,6 +104,22 @@ export function makeTestJob(
   return { root, jobsRoot, worktree, job, config }
 }
 
+/** A programming job whose submission is a small Python file (codeEdits tests). */
+export function makeProgrammingJob(): TestJob {
+  const t = makeTestJob({ input: { domainPack: 'programming', submission: { dir: 'submission' } } })
+  mkdirSync(join(t.worktree, 'submission'), { recursive: true })
+  writeFileSync(join(t.worktree, 'submission', 'stats.py'), 'def median(values):\n    values.sort()\n    return values[len(values) // 2]\n')
+  const job = {
+    ...t.job,
+    snapshot: {
+      ...t.job.snapshot,
+      files: [{ role: 'submission' as const, path: 'submission/stats.py', sha256: 'a'.repeat(64) }],
+    },
+  }
+  writeFileSync(join(t.jobsRoot, t.job.id, 'job.json'), JSON.stringify(job, null, 2))
+  return { ...t, job }
+}
+
 export const STRUCTURE = {
   version: 1,
   assignment: {

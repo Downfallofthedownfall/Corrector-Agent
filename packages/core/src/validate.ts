@@ -1,5 +1,5 @@
 import type { Lang } from './schema/base.ts'
-import type { AssessmentFields, FindingFields, PriorComment } from './schema/finding.ts'
+import { codeEditShapeProblem, type AssessmentFields, type FindingFields, type PriorComment } from './schema/finding.ts'
 
 export interface ValidationResult {
   errors: string[]
@@ -53,6 +53,11 @@ export function validateFinding(f: FindingFields, ctx: FindingValidationContext)
 
   if (f.severity === 'formal' && f.category !== 'formal') {
     warnings.push("severity 'formal' usually goes with category 'formal'")
+  }
+
+  for (const [i, edit] of (f.codeEdits ?? []).entries()) {
+    const problem = codeEditShapeProblem(edit)
+    if (problem) errors.push(`codeEdits[${i}]: ${problem}`)
   }
 
   // The student reads the report: nudge (never block) when a field is written out at length.

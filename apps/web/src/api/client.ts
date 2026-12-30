@@ -64,6 +64,22 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   return data as T
 }
 
+/** Multipart upload; the browser sets the boundary, so no Content-Type header here. */
+export async function apiForm<T>(path: string, form: FormData): Promise<T> {
+  const res = await fetch(`${session.apiBase}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${session.token}` },
+    body: form,
+  })
+  const text = await res.text()
+  const data = text ? (JSON.parse(text) as unknown) : null
+  if (!res.ok) {
+    const err = (data as { error?: { code?: string; message?: string } } | null)?.error
+    throw new ApiError(res.status, err?.code ?? `HTTP_${res.status}`, err?.message ?? res.statusText, data)
+  }
+  return data as T
+}
+
 export function pageUrl(jobId: string, role: string, page: number): string {
   return `${session.apiBase}/api/jobs/${jobId}/pages/${role}/${page}.png?token=${encodeURIComponent(session.token)}`
 }

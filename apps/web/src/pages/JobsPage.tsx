@@ -47,7 +47,7 @@ function JobRow({ job, onDelete, deleting }: { job: Job; onDelete: () => void; d
         <div className="job-meta">
           <span>
             <FolderGit2 size={14} aria-hidden />
-            {repoLabel(job)}
+            {repoLabel(job, t('jobs.uploaded'))}
           </span>
           {job.input.assignment ? (
             <span title={job.input.assignment.path}>
@@ -110,8 +110,10 @@ export function JobsPage() {
   const all = jobs.data ?? []
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return all.filter(FILTERS[filter]).filter((j) => !q || `${submissionPath(j)} ${repoLabel(j)} ${j.input.assignment?.path ?? ''}`.toLowerCase().includes(q))
-  }, [all, filter, query])
+    return all
+      .filter(FILTERS[filter])
+      .filter((j) => !q || `${submissionPath(j)} ${repoLabel(j, t('jobs.uploaded'))} ${j.input.assignment?.path ?? ''}`.toLowerCase().includes(q))
+  }, [all, filter, query, t])
 
   return (
     <div className="page">

@@ -115,7 +115,7 @@ sequenceDiagram
   participant P as corrector plugin
   participant G as GitHub
 
-  U->>W: 新建任务（仓库、提交、作业单、初审 issue、模式）
+  U->>W: 新建任务（GitHub/本地仓库，或上传提交与作业单；初审、模式）
   W->>S: POST /api/jobs
   S->>R: git fetch，解析 ref，建只读 worktree
   S->>G: gh issue view N --json body,comments（若有初审）
@@ -157,7 +157,7 @@ corrector-agent/
 │  │  └─ src/
 │  │     ├─ api/            # REST + WS 路由
 │  │     ├─ jobs/           # Job Store（文件系统 + 索引，SQLite 可选）
-│  │     ├─ repos/          # git 缓存、worktree、路径规则
+│  │     ├─ repos/          # git 缓存、worktree、上传快照、路径规则
 │  │     ├─ harness/        # 唯一 import @deepseek-ai/dsh-sdk-client 的地方
 │  │     └─ publish/        # 调用 packages/feedback
 │  └─ web/
@@ -183,6 +183,7 @@ corrector-agent/
 ├─ dsh-home/                # 独立的 dshHome（会话日志在这里）
 ├─ repos/<owner>/<repo>/    # 部分克隆（--filter=blob:none）
 │  └─ worktrees/<jobId>/    # 每个 Job 一个检出（固定到 SHA），放在 Job 目录之外
+├─ repos/_uploads/<jobId>/  # 上传的提交与作业单快照（只读，Job 目录之外；删除 Job 时删除）
 └─ jobs/<jobId>/
    ├─ job.json              # 输入、SHA、状态、sessionId、worktree 路径
    ├─ text/                 # 抽取的文本
@@ -200,3 +201,5 @@ corrector-agent/
 ```
 
 `dsh` session 的工作目录设为 `jobs/<jobId>/`，这样 `dsh` 的 `workspace-write` 边界正好是 Job 目录。输入文件所在的 worktree 在 Job 目录之外，agent 只能通过 `corrector_*` 工具按 Job 里登记的路径读取，不能写入。PR 模式需要写的分支由 Publisher 另建 worktree，与此无关（见 06）。
+
+这些本地副本都可重建或不必永久保留：设置页的"清理缓存"(`POST /api/cache/clear`) 会删除上传快照、仓库 clone/worktree、`jobs/*/{text,pages,crops,ocr}`，但保留 `job.json`、报告、导出、`verification/`、设置与密钥；有运行中的任务时拒绝清理。受影响的任务在重新提供输入前不能再运行。

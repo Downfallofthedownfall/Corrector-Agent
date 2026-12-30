@@ -10,9 +10,24 @@ export function parsePositiveInt(text: string): number | null {
 
 export function sameRepo(a: RepoRef | null, b: RepoRef | null): boolean {
   if (!a || !b) return a === b
-  if ((a.ref ?? '') !== (b.ref ?? '')) return false
-  if (a.kind === 'local') return b.kind === 'local' && a.path === b.path
-  return b.kind === 'github' && a.owner === b.owner && a.repo === b.repo
+  if (a.kind !== b.kind) return false
+  if (a.kind === 'upload') return true
+  if (a.kind === 'local') return b.kind === 'local' && (a.ref ?? '') === (b.ref ?? '') && a.path === b.path
+  return b.kind === 'github' && (a.ref ?? '') === (b.ref ?? '') && a.owner === b.owner && a.repo === b.repo
+}
+
+/**
+ * Relative paths of browser-selected files. A folder picker reports
+ * `webkitRelativePath` with the folder itself as the first segment; strip that
+ * shared root so the uploaded snapshot starts inside the chosen folder.
+ */
+export function uploadPaths(files: readonly { name: string; webkitRelativePath?: string }[]): string[] {
+  const raw = files.map((file) => (file.webkitRelativePath || file.name).replace(/\\/g, '/'))
+  const roots = new Set(raw.map((path) => path.split('/')[0]))
+  if (raw.length > 0 && raw.every((path) => path.includes('/')) && roots.size === 1) {
+    return raw.map((path) => path.split('/').slice(1).join('/'))
+  }
+  return raw
 }
 
 export interface FileSelection {

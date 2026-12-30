@@ -57,7 +57,7 @@ const roleParam = {
   enum: ['submission', 'assignment', 'reference'],
   description: 'Which input file (default submission). Ignored when `path` is given.',
 } as const
-const pathParam = { type: 'string', description: 'Worktree-relative path (alternative to `role`).' } as const
+const pathParam = { type: 'string', description: 'Snapshot-relative path (alternative to `role`).' } as const
 // Models send ["1, 2, 3"], ["1"] or "1-6" as readily as [1, 2, 3]; accept them all and normalize in parsePagesInput.
 const pagesParam: ValueSchemaSpec = {
   oneOf: [{ type: 'array' }, { type: 'string' }, { type: 'number' }],
@@ -109,7 +109,7 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
 
     defineTool({
       name: 'corrector_list_files',
-      description: 'List files in the repository snapshot (read-only worktree), optionally filtered by a glob such as "**/*.pdf".',
+      description: 'List files in the read-only input snapshot, optionally filtered by a glob such as "**/*.pdf".',
       parameters: { jobId: jobIdParam, glob: { type: 'string' } },
       output: { schema: json, render: (_a, v) => text(v) },
       isConcurrencySafe: () => true,
@@ -122,7 +122,10 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
     defineTool({
       name: 'corrector_extract_text',
       description:
-        'Stage 1. Text of an input file. PDFs are split into pages ("=== page N ==="). Formulas in exported PDFs are usually images and missing here: always also look at the rendered pages.',
+        'Stage 1. Read a text input: source code, prose, or a Jupyter notebook. Notebooks come back cell by cell with code and outputs; ' +
+        'pass lineNumbers: true for source files you will cite. PDF text comes page by page ("=== page N ==="). ' +
+        'Formulas in exported PDFs are usually images and missing here: for PDFs also look at the rendered pages. ' +
+        'For a submission directory, list the files and pass `path` for each file you read.',
       parameters: {
         jobId: jobIdParam,
         role: roleParam,
@@ -132,14 +135,16 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
           type: 'string',
           enum: ['text-layer', 'ocr'],
           description:
-            "text-layer (default): the PDF's embedded text, without formulas drawn as images. ocr: DeepSeek OCR of the rendered pages with layout boxes (bbox usable for corrector_crop); only when the ocr adapter is 'deepseek'.",
+            "text-layer (default): the PDF's embedded text, without formulas drawn as images. ocr: DeepSeek file OCR of the pages with layout boxes (bbox usable for corrector_crop); only when the ocr adapter is 'deepseek'.",
         },
+        lineNumbers: { type: 'boolean', description: 'Text files: prefix each line with its 1-based number (use for source code you will cite).' },
       },
       output: {
         schema: json,
         render: (_a, v) => {
-          const r = v as { path: string; pageCount: number | null; text: string; truncated: boolean }
-          return text(`${r.path}${r.pageCount ? ` (${r.pageCount} pages)` : ''}${r.truncated ? ' [truncated]' : ''}\n\n${r.text}`)
+          const r = v as { path: string; kind: string; pageCount: number | null; lineCount: number | null; cellCount?: number; text: string; truncated: boolean }
+          const size = r.cellCount !== undefined ? `${r.cellCount} cells` : r.pageCount !== null ? `${r.pageCount} pages` : r.lineCount !== null ? `${r.lineCount} lines` : ''
+          return text(`${r.path}${size ? ` (${size})` : ''}${r.truncated ? ' [truncated]' : ''}\n\n${r.text}`)
         },
       },
       isConcurrencySafe: () => true,
@@ -150,6 +155,7 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
         if (args.role) target.role = args.role as FileRole
         if (args.path) target.path = args.path
         if (args.pages !== undefined) target.pages = parsePagesInput(args.pages)
+        if (args.lineNumbers) target.lineNumbers = true
         return (await extractText(ws, cfg, job, target, exec.signal)) as never
       },
     }),
@@ -157,7 +163,8 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
     defineTool({
       name: 'corrector_render_pages',
       description:
-        'Stage 1. Render PDF pages to PNG and show them to you (overview ≈110 dpi; detail ≈220 dpi). Look at EVERY page. Limited pages per call — request in batches. Without vision, returns OCR text instead.',
+        'Stage 1, PDFs and images only. Render PDF pages to PNG and show them to you (overview ≈110 dpi; detail ≈220 dpi). Look at EVERY page of a document. Limited pages per call — request in batches. ' +
+        'Code, prose and Jupyter notebooks are text: read them with corrector_extract_text instead; this tool refuses them. Without vision, returns OCR text instead.',
       parameters: {
         jobId: jobIdParam,
         role: roleParam,
@@ -327,7 +334,8 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
     defineTool({
       name: 'corrector_add_finding',
       description:
-        'Stage 4/5. Add one finding. Errors need evidence and fix (or noFixReason). High confidence needs a verificationId unless the category is completeness, formal or language. title ≤ 80 chars, in the report language.',
+        'Stage 4/5. Add one finding. Errors need evidence and fix (or noFixReason). High confidence needs a verificationId unless the category is completeness, formal or language. title ≤ 80 chars, in the report language. ' +
+        'For a programming submission, attach `codeEdits` with exact changes (file + startLine/endLine, or file + cell for a notebook) so the reviewed PR can carry the fixes; the human still confirms publishing.',
       parameters: { jobId: jobIdParam, ...zodParameters(FindingFieldsSchema) },
       output: {
         schema: json,
@@ -339,13 +347,13 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
       async execute(args) {
         const { ws, job } = await running(deps, args.jobId)
         const { jobId: _j, ...fields } = args as Record<string, unknown>
-        return (await addFinding(ws, job, fields)) as never
+        return (await addFinding(ws, job, fields, 'agent', cfg)) as never
       },
     }),
 
     defineTool({
       name: 'corrector_update_finding',
-      description: 'Stage 4–7. Patch an existing finding (any finding field).',
+      description: 'Stage 4–7. Patch an existing finding (any finding field, including codeEdits).',
       parameters: {
         jobId: jobIdParam,
         id: { type: 'string', required: true },
@@ -354,7 +362,7 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
       output: { schema: json, render: (_a, v) => text(v) },
       async execute(args) {
         const { ws, job } = await running(deps, args.jobId)
-        return (await updateFinding(ws, job, args.id, args.patch)) as never
+        return (await updateFinding(ws, job, args.id, args.patch, cfg)) as never
       },
     }),
 

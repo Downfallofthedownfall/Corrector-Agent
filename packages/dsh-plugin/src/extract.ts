@@ -7,6 +7,7 @@ import { run, runChecked } from '@corrector/runner'
 import type { Config } from './config.ts'
 import { type OcrDocument, type OcrPage, type OcrRegion, recognizeDocument } from './deepseek-ocr.ts'
 import { CorrectorToolError } from './errors.ts'
+import { isNotebookPath, parseNotebook, renderNotebook } from './notebook.ts'
 import type { JobWorkspace } from './store.ts'
 
 export type FileRole = 'submission' | 'assignment' | 'reference'
@@ -26,6 +27,19 @@ const TEXT_EXT = new Set([
 const IMAGE_EXT: Record<string, ImageMediaType> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
 
 export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp'
+
+export function isPdfPath(path: string): boolean {
+  return extname(path).toLowerCase() === '.pdf'
+}
+
+export function isImagePath(path: string): boolean {
+  return IMAGE_EXT[extname(path).toLowerCase()] !== undefined
+}
+
+/** Whether the file is read as text (source code, prose, notebooks) instead of rendered. */
+export function isTextPath(path: string): boolean {
+  return TEXT_EXT.has(extname(path).toLowerCase())
+}
 
 /** Media type of an image file by extension (rendered pages and crops are PNG). */
 export function imageMediaType(path: string): ImageMediaType | undefined {
@@ -131,7 +145,12 @@ function selectPages(total: number, pages: number[] | 'all' | undefined): number
 export interface ExtractTextResult {
   path: string
   mediaType: string
+  kind: 'pdf' | 'text' | 'image' | 'notebook'
   pageCount: number | null
+  /** Line count of a text file; null for PDFs, images and notebooks. */
+  lineCount: number | null
+  /** Cell count of a notebook. */
+  cellCount?: number
   text: string
   truncated: boolean
 }
@@ -161,24 +180,72 @@ function formatOcrPage(p: OcrPage): string {
   return [`=== page ${p.page} (OCR${p.finishReason === 'length' ? ', truncated by the recognizer' : ''}) ===`, p.text, ...(regions.length ? ['layout:', ...regions] : [])].join('\n')
 }
 
+/** Number the lines of a source file, so findings and codeEdits can cite them. */
+export function numberedLines(text: string): { text: string; lineCount: number } {
+  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  return { text: lines.map((line, i) => `${i + 1}\t${line}`).join('\n'), lineCount: lines.length }
+}
+
 export async function extractText(
   ws: JobWorkspace,
   cfg: Config,
   job: Job,
-  target: { role?: FileRole; path?: string; pages?: number[] | 'all'; source?: 'text-layer' | 'ocr' },
+  target: { role?: FileRole; path?: string; pages?: number[] | 'all'; source?: 'text-layer' | 'ocr'; lineNumbers?: boolean },
   signal?: AbortSignal,
   deps: ExtractDeps = {},
 ): Promise<ExtractTextResult> {
   const file = await resolveInput(ws, job, target)
   if (file.kind === 'text') {
     const raw = await readFile(file.absolute, 'utf8')
-    return { path: file.path, mediaType: file.mediaType, pageCount: null, text: raw.slice(0, MAX_TEXT), truncated: raw.length > MAX_TEXT }
+    if (isNotebookPath(file.path)) {
+      const notebook = renderNotebook(parseNotebook(raw, file.path), file.path)
+      return {
+        path: file.path,
+        mediaType: 'application/x-ipynb+json',
+        kind: 'notebook',
+        pageCount: null,
+        lineCount: null,
+        cellCount: notebook.cellCount,
+        text: notebook.text,
+        truncated: notebook.truncated,
+      }
+    }
+    if (target.lineNumbers) {
+      const numbered = numberedLines(raw)
+      return {
+        path: file.path,
+        mediaType: file.mediaType,
+        kind: 'text',
+        pageCount: null,
+        lineCount: numbered.lineCount,
+        text: numbered.text.slice(0, MAX_TEXT),
+        truncated: numbered.text.length > MAX_TEXT,
+      }
+    }
+    return {
+      path: file.path,
+      mediaType: file.mediaType,
+      kind: 'text',
+      pageCount: null,
+      lineCount: raw.length === 0 ? 0 : raw.replace(/\r\n/g, '\n').split('\n').length - (raw.endsWith('\n') ? 1 : 0),
+      text: raw.slice(0, MAX_TEXT),
+      truncated: raw.length > MAX_TEXT,
+    }
   }
   if (target.source === 'ocr') {
     const doc = await ocrDocument(ws, cfg, file, signal, deps)
     const wanted = selectPages(doc.pages.length, target.pages)
     const text = wanted.map((p) => formatOcrPage(doc.pages[p - 1]!)).join('\n\n')
-    return { path: file.path, mediaType: file.mediaType, pageCount: doc.pageCount, text: text.slice(0, MAX_TEXT), truncated: text.length > MAX_TEXT }
+    return {
+      path: file.path,
+      mediaType: file.mediaType,
+      kind: file.kind,
+      pageCount: doc.pageCount,
+      lineCount: null,
+      text: text.slice(0, MAX_TEXT),
+      truncated: text.length > MAX_TEXT,
+    }
   }
   if (file.kind === 'image') {
     throw new CorrectorToolError("images have no text layer; use corrector_render_pages or source: 'ocr'", 'FILE_TYPE_UNSUPPORTED')
@@ -186,7 +253,15 @@ export async function extractText(
   const pages = await pdfPages(ws, cfg, file, signal)
   const wanted = selectPages(pages.length, target.pages)
   const text = wanted.map((p) => `=== page ${p} ===\n${pages[p - 1]!.trimEnd()}`).join('\n\n')
-  return { path: file.path, mediaType: file.mediaType, pageCount: pages.length, text: text.slice(0, MAX_TEXT), truncated: text.length > MAX_TEXT }
+  return {
+    path: file.path,
+    mediaType: file.mediaType,
+    kind: 'pdf',
+    pageCount: pages.length,
+    lineCount: null,
+    text: text.slice(0, MAX_TEXT),
+    truncated: text.length > MAX_TEXT,
+  }
 }
 
 export interface RenderedPage {
@@ -266,6 +341,17 @@ export async function renderPages(
         'TOO_MANY_PAGES',
       )
     }
+  }
+
+  // Text is read, not looked at: source files, prose and notebooks must never be
+  // rendered to page images or sent to OCR (docs/02 "阶段 1").
+  if (file.kind === 'text') {
+    throw new CorrectorToolError(
+      `'${file.path}' is a text file${isNotebookPath(file.path) ? ' (Jupyter notebook)' : ''}: read it with corrector_extract_text` +
+        `${isNotebookPath(file.path) ? ' (cells, code and outputs are returned as text)' : ' (lineNumbers: true for source code)'}. ` +
+        'Page rendering is only for PDFs and images.',
+      'VISION_NOT_NEEDED',
+    )
   }
 
   // Without vision, DeepSeek OCR reads the document directly: no page images are needed.

@@ -4,6 +4,7 @@
  * here writes to GitHub.
  */
 import {
+  type CodeEdit,
   type FeedbackTarget,
   type Finding,
   parseHiddenMarker,
@@ -18,6 +19,7 @@ import {
   oneLine,
 } from '@corrector/core'
 import { z } from 'zod'
+import { codeFixSummary, planCodeFixes } from './code-edits.ts'
 import { assertGhAuth, execOk, githubRepo, PublishError, type PublishContext } from './context.ts'
 import { commentableLines } from './diff.ts'
 import { finishPlan, mentionWarning, reportStem, slugify, step, summaryBody } from './plan-util.ts'
@@ -207,6 +209,15 @@ async function pushedByJob(ctx: PublishContext, repoDir: string, branch: string,
   return message.split(/\r?\n/).some((line) => line.trim() === `Corrector-Agent job ${ctx.job.id}`)
 }
 
+/** Tip of a remote branch, or undefined when git does not report it. */
+async function remoteHead(ctx: PublishContext, repoDir: string, branch: string): Promise<string | undefined> {
+  const remote = await execOk(ctx, [...ctx.git, '-C', repoDir, 'ls-remote', 'origin', `refs/heads/${branch}`])
+  return remote
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/))
+    .find(([sha, ref]) => /^[0-9a-f]{40}$/.test(sha ?? '') && ref === `refs/heads/${branch}`)?.[0]
+}
+
 const SAFE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[\w .()\-/]+$/
 
 async function planReviewPr(
@@ -254,17 +265,43 @@ async function planReviewPr(
 
   const reportPath = target.reportPath ?? defaultReportPath(report)
   if (!SAFE_PATH.test(reportPath)) throw new PublishError(`unsafe report path '${reportPath}'`, 'UNSAFE_BRANCH')
+  if (ctx.job.snapshot.files.some((f) => f.path.replace(/\\/g, '/') === reportPath)) {
+    throw new PublishError(`report path '${reportPath}' is an input file: choose another path`, 'UNSAFE_BRANCH')
+  }
   const rendered = renderReport(report, { mode: 'pr', options: ctx.job.input.options, maxLength: Number.MAX_SAFE_INTEGER })
   warnings.push(...mentionWarning(rendered.rewrittenMentions))
+
+  // Programming submissions can carry the exact fixes as a real commit. The patch is computed
+  // against the reviewed snapshot, so a base branch that moved since intake must be re-reviewed
+  // rather than silently reverted (docs/06).
+  const codeFixes = await planCodeFixes(ctx.job, report, ctx.job.input.options)
+  if (codeFixes.length > 0) {
+    const tip = await remoteHead(ctx, ctx.repoDir, base)
+    if (tip && ctx.job.snapshot.commitSha && tip !== ctx.job.snapshot.commitSha) {
+      throw new PublishError(
+        `base branch '${base}' moved since intake (reviewed ${ctx.job.snapshot.commitSha.slice(0, 7)}, now ${tip.slice(0, 7)}): ` +
+          'run the grading again on the current commit before publishing code edits',
+        'BASE_MOVED',
+      )
+    }
+    warnings.push(
+      `the pull request also commits suggested code fixes to ${codeFixes.length} submission file${codeFixes.length === 1 ? '' : 's'}: review every diff before confirming`,
+    )
+  }
+  const codeSection =
+    codeFixes.length > 0
+      ? [`### ${t(report.lang, 'pr.codeChanges')}`, '', ...codeFixSummary(codeFixes).map((line) => `- ${line}`)].join('\n')
+      : ''
   const link = `https://github.com/${slug}/blob/${branch}/${reportPath.split('/').map(encodeURIComponent).join('/')}`
-  const prBody = `${summaryBody(report, ctx.job.input.options, link)}\n${hiddenMarker(ctx.job.id, rendered.bodySha256.slice(0, 12))}\n`
-  const title = t(report.lang, 'pr.title', { stem: reportStem(report), assignment: report.header.assignmentLabel })
+  const prBody = `${summaryBody(report, ctx.job.input.options, link, codeSection ? [codeSection] : [])}\n${hiddenMarker(ctx.job.id, rendered.bodySha256.slice(0, 12))}\n`
+  const title = t(report.lang, codeFixes.length > 0 ? 'pr.titleCode' : 'pr.title', { stem: reportStem(report), assignment: report.header.assignmentLabel })
   const wt = '<tmp>/pr-worktree'
   const repoDir = ctx.repoDir
   // No --depth (it would turn the shared repository cache into a shallow clone) and no local
   // branch (a failed attempt would leave it behind and block the retry): the commit is made on a
   // detached HEAD and pushed to refs/heads/<branch>.
   const startRef = branchExists ? branch : base
+  const codePaths = codeFixes.map((fix) => fix.file)
   const steps = [
     step([...ctx.git, '-C', repoDir, 'fetch', 'origin', `+refs/heads/${startRef}:refs/remotes/origin/${startRef}`], `Fetch ${startRef} from origin`, { mutates: false }),
     step(
@@ -272,6 +309,20 @@ async function planReviewPr(
       branchExists ? `Check out the review branch ${branch} in a temporary worktree` : `Start the review branch ${branch} from origin/${base} in a temporary worktree`,
       { mutates: false },
     ),
+    // The code fixes are their own commit, clearly separated from the review file.
+    ...(codeFixes.length > 0
+      ? [
+          step([...ctx.git, '-C', wt, 'add', '--', ...codePaths], `Write and stage the suggested code fixes (${codePaths.length} file${codePaths.length === 1 ? '' : 's'})`, {
+            mutates: false,
+            writeFilesTo: wt,
+          }),
+          step(
+            [...ctx.git, '-C', wt, 'commit', '-m', `fix: ${reportStem(report)} (${report.header.assignmentLabel})`, '-m', `Corrector-Agent job ${ctx.job.id}`],
+            'Commit the suggested code fixes',
+            { mutates: false },
+          ),
+        ]
+      : []),
     step([...ctx.git, '-C', wt, 'add', '--', reportPath], `Write and stage ${reportPath}`, { mutates: false, writeFilesTo: wt }),
     step(
       [...ctx.git, '-C', wt, 'commit', '-m', `review: ${reportStem(report)} (${report.header.assignmentLabel})`, '-m', `Corrector-Agent job ${ctx.job.id}`],
@@ -294,7 +345,10 @@ async function planReviewPr(
     mode: 'pr',
     targetLabel: prNumber ? `${slug} PR #${prNumber} (branch ${branch})` : `${slug}: new PR ${branch} → ${base}`,
     bodyMarkdown: prBody,
-    extraFiles: [{ path: reportPath, content: rendered.markdown }],
+    extraFiles: [
+      ...codeFixes.map((fix) => ({ path: fix.file, content: fix.content, kind: 'code' as const, preview: fix.preview })),
+      { path: reportPath, content: rendered.markdown, kind: 'markdown' as const },
+    ],
     tempFiles: [{ name: 'pr-body.md', content: prBody }],
     steps,
     warnings,
@@ -306,12 +360,23 @@ async function planReviewPr(
 const PrViewSchema = z.object({ number: z.number(), state: z.string(), url: z.string(), headRefName: z.string() })
 const PrFilesSchema = z.array(z.object({ filename: z.string(), patch: z.string().optional(), status: z.string().optional() }))
 
-function findingComment(f: Finding, lang: Report['lang']): string {
+function findingComment(f: Finding, lang: Report['lang'], suggestion?: string): string {
   const icon = f.severity === 'error' ? '🔴' : f.severity === 'notation' ? '🟡' : f.severity === 'typo' ? '✏️' : '⚠️'
   const parts = [`${icon} **${f.title}**`]
   if (f.detail.trim()) parts.push(f.detail.trim())
   if (f.fix?.trim()) parts.push(`**${t(lang, 'finding.fix')}${t(lang, 'colon')}** ${f.fix.trim()}`)
+  if (suggestion !== undefined) {
+    const fence = suggestion.includes('```') ? '````' : '```'
+    parts.push(`${fence}suggestion\n${suggestion.replace(/\s+$/, '')}\n${fence}`)
+  }
   return parts.join('\n\n')
+}
+
+/** A fenced code block for a code edit that cannot be attached to a diff line. */
+function codeEditBlock(edit: CodeEdit, lang: Report['lang']): string {
+  const where = edit.cell !== undefined ? `${edit.file} (cell ${edit.cell})` : `${edit.file}:${edit.startLine}-${edit.endLine}`
+  const fence = edit.replacement.includes('```') ? '````' : '```'
+  return `**${t(lang, 'review.suggestion')}** \`${where}\`\n\n${fence}\n${edit.replacement.replace(/\s+$/, '')}\n${fence}`
 }
 
 async function planPrReview(
@@ -330,23 +395,53 @@ async function planPrReview(
   if (pr.state.toUpperCase() !== 'OPEN') warnings.push(`PR #${prNumber} is ${pr.state.toLowerCase()}`)
   if (activeRecords(ctx, 'pr').some((r) => r.reviewId)) warnings.push('an earlier review of this job exists; a new review is added')
 
-  const submissionFiles = ctx.job.snapshot.files.filter((f) => f.role === 'submission').map((f) => f.path)
+  const submissionFiles = ctx.job.snapshot.files.filter((f) => f.role === 'submission').map((f) => f.path.replace(/\\/g, '/'))
   const options = ctx.job.input.options
   const items = publishableItems(report, options)
   const findings = [...items.formal, ...items.errors, ...items.notation, ...items.typos]
-  const comments: { path: string; line: number; side: 'RIGHT'; body: string }[] = []
+  type ReviewComment = { path: string; line: number; side: 'RIGHT'; start_line?: number; start_side?: 'RIGHT'; body: string }
+  const comments: ReviewComment[] = []
   const unmapped: Finding[] = []
+  const resolvePath = (path: string): string => (path === 'submission' && submissionFiles.length === 1 ? submissionFiles[0]! : path.replace(/\\/g, '/'))
   for (const f of findings) {
-    const loc = target.inlineComments ? f.locations.find((l) => l.line !== undefined) : undefined
-    const path = loc ? (loc.file === 'submission' && submissionFiles.length === 1 ? submissionFiles[0]! : loc.file) : undefined
-    if (loc && path && lines.get(path)?.has(loc.line!)) comments.push({ path, line: loc.line!, side: 'RIGHT', body: findingComment(f, report.lang) })
-    else unmapped.push(f)
+    const locations = target.inlineComments ? f.locations.filter((l) => l.line !== undefined) : []
+    let placed = false
+    for (const loc of locations) {
+      const path = resolvePath(loc.file)
+      if (!lines.get(path)?.has(loc.line!)) continue
+      // A line-based code edit on this line becomes a GitHub suggestion block; the comment
+      // covers the whole replaced range so the suggestion applies cleanly (docs/06 3b).
+      const edit = (f.codeEdits ?? []).find(
+        (e) => e.cell === undefined && e.startLine !== undefined && e.endLine !== undefined && resolvePath(e.file) === path && e.startLine <= loc.line! && e.endLine >= loc.line!,
+      )
+      if (edit) {
+        const start = Math.min(edit.startLine!, loc.line!)
+        const end = Math.max(edit.endLine!, loc.line!)
+        if (lines.get(path)?.has(start) && lines.get(path)?.has(end)) {
+          comments.push({ path, line: end, side: 'RIGHT', ...(start !== end ? { start_line: start, start_side: 'RIGHT' as const } : {}), body: findingComment(f, report.lang, edit.replacement) })
+        } else {
+          // The range crosses a hunk boundary: keep the finding inline but show the code as a block.
+          comments.push({ path, line: loc.line!, side: 'RIGHT', body: `${findingComment(f, report.lang)}\n\n${codeEditBlock(edit, report.lang)}` })
+        }
+        placed = true
+        break
+      }
+      comments.push({ path, line: loc.line!, side: 'RIGHT', body: findingComment(f, report.lang) })
+      placed = true
+      break
+    }
+    if (!placed) unmapped.push(f)
   }
   const rendered = renderReport(report, { mode: 'pr', options })
   const bodyParts = [summaryBody(report, options)]
   if (unmapped.length > 0) {
     bodyParts.push(`### ${t(report.lang, 'review.unmapped')}`)
-    bodyParts.push(unmapped.map((f) => `- ${f.taskId ? `**${f.taskId})** ` : ''}${f.title}${f.detail.trim() ? `${t(report.lang, 'colon.sp')}${oneLine(f.detail, 300)}` : ''}`).join('\n'))
+    const unmappedLines = unmapped.map((f) => {
+      const head = `- ${f.taskId ? `**${f.taskId})** ` : ''}${f.title}${f.detail.trim() ? `${t(report.lang, 'colon.sp')}${oneLine(f.detail, 300)}` : ''}`
+      const blocks = (f.codeEdits ?? []).map((edit) => codeEditBlock(edit, report.lang))
+      return [head, ...blocks].join('\n\n')
+    })
+    bodyParts.push(unmappedLines.join('\n\n'))
   }
   const body = `${bodyParts.join('\n\n')}\n${hiddenMarker(ctx.job.id, rendered.bodySha256.slice(0, 12))}\n`
   // event is always COMMENT: never APPROVE or REQUEST_CHANGES (docs/06).

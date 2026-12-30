@@ -46,6 +46,10 @@ export class RunManager {
     return this.runs.has(jobId)
   }
 
+  hasActive(): boolean {
+    return this.runs.size > 0
+  }
+
   /** Open approval/question requests (sent again to a reconnecting GUI). */
   pending(jobId: string): ServerEventBody[] {
     return [...(this.runs.get(jobId)?.pending.values() ?? [])].map((p) => p.event)

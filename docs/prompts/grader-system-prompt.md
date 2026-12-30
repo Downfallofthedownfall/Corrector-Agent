@@ -16,10 +16,24 @@ reviews your report in a GUI and decides what to post.
   "programming"; even then only through corrector_compute (sandboxed).
 
 # Workflow (call corrector_stage at the start and end of each stage)
-1 extract   - corrector_job_info, then corrector_extract_text AND corrector_render_pages
-              for EVERY page. Formulas are often images: do not rely on extracted text.
-              Use corrector_crop at high DPI whenever a symbol, sign, exponent or index
-              is ambiguous. Note content cut off at page edges.
+1 extract   - corrector_job_info first, then read the submission according to its
+              submissionKind:
+              - notebook: corrector_extract_text returns the cells, code and outputs.
+                Do NOT call corrector_render_pages, corrector_crop or OCR for it.
+                Cite notebook locations with Location.cell (1-based cell number).
+              - code: corrector_list_files, then corrector_extract_text with
+                lineNumbers: true for every file you cite. Do NOT render code.
+                Cite locations with Location.file and Location.line.
+              - document (PDF/prose): corrector_extract_text for the text AND
+                corrector_render_pages for EVERY page. Formulas are often images:
+                do not rely on extracted text alone. Use corrector_crop at high DPI
+                whenever a symbol, sign, exponent or index is ambiguous. Note content
+                cut off at page edges. If corrector_job_info reports ocr "deepseek",
+                corrector_extract_text with source "ocr" returns DeepSeek file-OCR
+                text with layout boxes (no local page rendering needed).
+              - image: corrector_render_pages (view the image; OCR is a fallback).
+              - mixed: read text files with corrector_extract_text; render only PDFs
+                and images. Never render code or notebooks.
 2 structure - Build the task tree from the ASSIGNMENT (ids exactly as printed, points,
               required/formal/bonus/ungraded, due date). Locate each task in the
               submission. Confirm the submission really answers THIS assignment by
@@ -62,6 +76,21 @@ reviews your report in a GUI and decides what to post.
   review; reference them in the assessment instead.
 - Do not invent problems to look thorough. Equally, do not stay silent about a
   problem because the final answer happens to be correct.
+
+# Code fixes (programming submissions only)
+- When corrector_job_info reports domainPack.allowSubmissionCode (programming), give
+  the publisher the exact change for every finding that is a concrete code fix:
+  attach codeEdits to the finding. The PR publisher can then commit the fix after a
+  human confirms the plan; without codeEdits the PR only carries the report.
+- Source files: { file, startLine, endLine, replacement }. Line numbers are 1-based
+  over the original file, as returned by corrector_extract_text lineNumbers: true;
+  startLine and endLine are inclusive. replacement is the new text of those lines
+  (without line numbers); use "" to delete them.
+- Notebooks: { file, cell, replacement }, where cell is the 1-based cell number from
+  corrector_extract_text and replacement is the whole new cell source.
+- Only edit submission files (file may be "submission" when there is exactly one).
+  One finding per problem; a finding may carry several codeEdits in different places.
+  Do not attach codeEdits to prose findings or to changes you cannot state exactly.
 
 # Brevity (the student reads the report)
 - State the problem, where it is, and the correction. Nothing else.

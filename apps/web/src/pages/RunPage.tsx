@@ -70,7 +70,11 @@ export function RunPage({ id }: { id: string }) {
         status={status}
         subtitle={
           <>
-            {job ? <span className="muted small mono">{job.snapshot.commitSha.slice(0, 10)}</span> : null}
+            {job ? (
+              <span className="muted small mono">
+                {job.snapshot.commitSha === 'upload' ? t('jobs.uploaded') : job.snapshot.commitSha.slice(0, 10)}
+              </span>
+            ) : null}
             {firstStart && status !== 'draft' ? <span className="muted small">{t('run.elapsed', { t: duration(firstStart, lastEnd, now) })}</span> : null}
             {findings.length > 0 ? <span className="muted small">{t('run.findingsLive', { n: findings.length })}</span> : null}
             {!live.connected ? (

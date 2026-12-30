@@ -9,6 +9,8 @@
 
 `JobInput` 增加 `course?: string` 字段（见 [04](04-data-model.md)）。两者合并后，由 `corrector_job_info` 返回给模型。
 
+没有指定 `domainPack`、Course Profile 也没指定时，提交里只要出现源码文件（`.py`、`.ipynb`、`.js` 等）就按 `programming` 处理；其他情况保持未指定，避免在物理/数学/写作之间瞎猜。
+
 ## Domain Pack 格式
 
 ```
@@ -95,8 +97,10 @@ dueDate:
 
 ## 内置 pack：`programming`
 
+- 按文本读，不做视觉抽取：Jupyter notebook 由 `corrector_extract_text` 解析 cell、代码和输出；源码用 `lineNumbers: true` 读并引用行号。`corrector_render_pages` 只用于 PDF/图片，对代码和 notebook 会拒绝
 - 在沙箱里运行测试：`pytest -q`、`npm test` 等，命令由 Course Profile 或仓库配置决定；**默认禁止联网**
 - 维度：正确性（测试和边界）、健壮性（错误处理）、复杂度、可读性、风格，以及安全问题（注入、硬编码密钥）
+- 具体修改写成 `Finding.codeEdits`：普通文件用 `startLine`/`endLine`，notebook 用 `cell`。发布 PR 时作为独立的 "suggested fixes" commit；发布已有 PR 的行内评审时变成 GitHub suggestion
 - 首选 PR 评审子模式（行内评论），见 [06](06-feedback-modes.md#3b-在已有-pr-上做代码评审inlinecomments-true)
 - `verification.tests: true`；`Verification.kind = 'test'` 记录命令、退出码和失败用例
 

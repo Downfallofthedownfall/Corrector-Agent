@@ -45,7 +45,7 @@ export function JobHeader({
             {job ? (
               <>
                 <FolderGit2 size={14} aria-hidden />
-                <span>{repoLabel(job)}</span>
+                <span>{repoLabel(job, t('jobs.uploaded'))}</span>
               </>
             ) : null}
           </>

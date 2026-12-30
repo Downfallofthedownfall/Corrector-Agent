@@ -18,6 +18,7 @@
 - `packages/feedback`：`gui`、`issue`（评论、编辑、新建）、`pr`（新建 PR、评审已有 PR）；计划与执行分离；隐藏标记实现幂等；撤回
 - **验收**：
   - 单元测试：给定报告和目标，生成的 `PublishPlan.steps` 与预期的 argv 完全一致（快照）
+  - 编程作业：`Finding.codeEdits` 生成独立的代码 commit（普通文件按行、notebook 按 cell），计划里带 diff 预览；`base` 已前进时 `BASE_MOVED`；已有 PR 的行内评审生成 suggestion block
   - 集成测试（需设置 `CORRECTOR_E2E_REPO=<owner>/<sandbox-repo>`，默认跳过）：在沙箱仓库里依次完成发评论、再发布（应为编辑而非新评论）、撤回；PR 新建、追加、关闭
 
 ### M3：React GUI

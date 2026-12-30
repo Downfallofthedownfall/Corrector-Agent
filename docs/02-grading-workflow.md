@@ -29,7 +29,7 @@ flowchart LR
 
 | 字段 | 必需 | 例子 |
 |---|---|---|
-| 仓库 | 是 | `owner/repo`，或本地路径 |
+| 仓库 | 是* | `owner/repo`，或本地路径；*从 GUI 上传文件时不需要仓库（`repo.kind = upload`） |
 | ref | 否 | 默认使用远端默认分支的最新提交。**先 fetch**，提交文件常常是刚推上去的 |
 | submission | 是 | `<学生目录>/<科目>/<科目> W47.pdf`，或一个目录 |
 | assignment | 是* | `Ubungen/<科目>/Blatt05.pdf`。*可由路径规则推断，见下文 |
@@ -43,21 +43,26 @@ flowchart LR
 - 周次与作业单编号的映射。例如提交文件名里的 `W45` 对应 `Blatt03`。这个映射**不是线性推导出来的**（人工 issue 的标题甚至可能写错），只能靠配置或内容比对：把作业单标题、题目名与提交里复制的题干做匹配，二者一致才算对上。
 - 有歧义时（多个候选作业单），在 GUI 里让用户选，不要猜。
 
-**输出**：一个 `Job`（见 [04-data-model](04-data-model.md)），记录所有输入文件在当时的 commit SHA，保证结果可复现。
+**输出**：一个 `Job`（见 [04-data-model](04-data-model.md)），记录所有输入文件在当时的 commit SHA；上传的本地文件记录上传副本的 SHA-256，同样保证结果可复现。上传副本保存在 `repos/_uploads/<jobId>/`（Job 目录之外，只读快照），任务删除时一并删除；上传来源只提供本地 GUI 反馈，不发布到 GitHub。
 
 ---
 
 ## 阶段 1：Extract（抽取）
 
+先由 `corrector_job_info.submissionKind` 决定"读文本"还是"看页面"，不要对所有提交都做视觉抽取：
+
 | 输入类型 | 做法 |
 |---|---|
+| Jupyter notebook（`.ipynb`） | **直接按文本读**：`corrector_extract_text` 解析 cells，返回 markdown、代码和输出（图片输出只报告 MIME 和大小）。不渲染页面、不 OCR。`Location.cell` 用 1-based cell 编号 |
+| 代码目录 / 源代码 | 列文件树，按文本读源码，识别测试命令。用 `lineNumbers: true` 读要引用的文件，`Location.line` 用原始行号 |
+| Markdown / LaTeX / 纯文本（散文） | 直接读；LaTeX 可选编译成 PDF 再渲染 |
 | PDF | `pdftotext -layout` 抽文本，`pdftoppm -r 110 -png` 渲染每页（用于概览）。细节处再按需裁剪局部，用 200–250 dpi 渲染 |
-| Markdown / LaTeX / 纯文本 | 直接读；LaTeX 可选编译成 PDF 再渲染 |
-| 代码目录 | 列文件树，读源码，识别测试命令 |
 | 图片 | 原样使用 |
 
 **经验教训**
-- 导出的 PDF（如浏览器打印的笔记）里，**公式通常是图片**，`pdftotext` 只能拿到文字说明。**必须用支持图像输入的模型看页面图像**；如果模型不支持图像，就走 OCR 适配器（例如 LaTeX OCR），并在报告里注明"公式由 OCR 识别"。
+- 代码、notebook 和散文都是文本：对它们调用 `corrector_render_pages` 没有意义，插件会返回 `VISION_NOT_NEEDED` 并提示用 `corrector_extract_text`。模型不应把编程作业当扫描件处理。
+- 导出的 PDF（如浏览器打印的笔记）里，**公式通常是图片**，`pdftotext` 只能拿到文字说明。**必须用支持图像输入的模型看页面图像**；如果模型不支持图像，就走 OCR 适配器（例如 DeepSeek 文件 OCR），并在报告里注明"公式由 OCR 识别"。
+- DeepSeek 的 OCR API 可以直接处理 PDF 文件（`corrector_extract_text source: "ocr"`），不需要本地 Poppler 渲染。配置 `ocr.adapter: deepseek` 时优先用这条路，而不是手动截图。
 - 渲染结果缓存在 `jobs/<id>/pages/`，便于 GUI 显示缩略图并在页面上标出发现的位置。
 - 要检查**内容被页面边缘截断**的情况。例子：一行等式过长，结尾的 "= 0" 被裁掉，人工初审误以为结果有错。
 
@@ -158,7 +163,8 @@ flowchart LR
 **写作规则**
 - 报告语言默认与提交一致（例如德语）；另外生成一份给操作者看的摘要（例如中文，几句话加要点列表），只显示在 GUI 里，不发布。
 - 数学公式用 `$…$` / `$$…$$`，GitHub 和 GUI（KaTeX）都能渲染。
-- 每条发现都要可定位：题号，必要时加页码。
+- 每条发现都要可定位：题号，必要时加页码。编程作业再给出文件路径、行号（或 notebook cell）。
+- 编程作业若给出具体修改，把精确改动写进该发现的 `codeEdits`（普通文件用 `startLine`/`endLine`，notebook 用 `cell`）。PR 发布会把可发布的 `codeEdits` 作为独立的 "suggested fixes" commit；GUI 先展示 diff，确认后才会推送。
 - 默认不 `@` 任何人（会触发通知），由 GUI 选项控制。
 - 语气：专业、具体、可操作；不嘲讽。可以有轻松的语气，但不要在发布内容里开玩笑。
 
@@ -178,7 +184,8 @@ flowchart LR
 
 - [ ] 已 fetch 远端最新状态，记录了 commit SHA
 - [ ] 已确认作业单与提交对应（用题干比对，不是凭文件名猜）
-- [ ] 每一页都看过图像，不只是抽取的文本
+- [ ] 已按 `submissionKind` 读取：notebook/代码直接读文本，只有 PDF/图片才看页面图像
+- [ ] 每一页都看过图像（仅 PDF/图片提交；代码与 notebook 不需要）
 - [ ] 完整性矩阵中没有"未检查"的小题
 - [ ] 形式项已检查：抬头、必交项、占位符、截断、混入的其他语言
 - [ ] 每个数值都已用脚本重算

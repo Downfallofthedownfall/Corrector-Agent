@@ -16,6 +16,7 @@ export type CorrectorErrorCode =
   | 'TOO_MANY_PAGES'
   | 'INVALID_PAGES'
   | 'PAGE_OUT_OF_RANGE'
+  | 'VISION_NOT_NEEDED'
   | 'VALIDATION_FAILED'
   | 'UNKNOWN_ID'
   | 'NO_STRUCTURE'

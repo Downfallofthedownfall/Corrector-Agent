@@ -79,6 +79,11 @@ const dict = {
     zh: '批改：{stem}（{assignment}）',
     en: 'Review: {stem} ({assignment})',
   },
+  'pr.titleCode': {
+    de: 'Review mit Korrekturvorschlägen: {stem} ({assignment})',
+    zh: '批改与修改建议：{stem}（{assignment}）',
+    en: 'Review with suggested fixes: {stem} ({assignment})',
+  },
   'pr.intro': {
     de: 'Ergänzende Korrektur zu `{file}` ({assignment}).',
     zh: '`{file}`（{assignment}）的补充批改。',
@@ -93,6 +98,16 @@ const dict = {
     de: 'Vollständiger Bericht: [{path}]({path})',
     zh: '完整报告：[{path}]({path})',
     en: 'Full report: [{path}]({path})',
+  },
+  'pr.codeChanges': {
+    de: 'Vorgeschlagene Codeänderungen (im PR enthalten)',
+    zh: '建议的代码修改（已包含在 PR 中）',
+    en: 'Suggested code changes (included in the PR)',
+  },
+  'review.suggestion': {
+    de: 'Vorgeschlagene Änderung',
+    zh: '建议修改',
+    en: 'Suggested change',
   },
   'review.unmapped': {
     de: 'Befunde ohne Zeilenbezug im Diff',

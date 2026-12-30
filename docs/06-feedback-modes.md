@@ -91,9 +91,14 @@ stdout 是 issue URL。默认标题：`Korrektur: <submission-stem> (<assignment
 - 分支：`corrector/<submission-stem-slug>-<yyyymmdd>-<jobId 前 6 位>`
 - 文件：
   - `reviews/<submission 所在目录>/<stem>.<lang>.md`：报告（路径可配置）
+  - 建议修改：报告里可发布的每条 `Finding.codeEdits` 应用到提交文件。普通文件按 `startLine`/`endLine` 替换，notebook 按 `cell` 替换 cell 源码；同一文件的多条编辑从后往前应用，重叠时拒绝生成计划
+  - 示例：`stats.py` 的 `median` 补上偶数长度分支；`nb.ipynb` 的 cell 2 换成修正后的源码
   - 可选：`reviews/…/assets/<findingId>.png`，即发现对应的局部截图，报告里用相对路径引用。**仓库是公开的时候默认关闭**，计划里给出警告
-  - 可选（仅文本类提交）：直接修改提交文件，作为"建议修改"的独立 commit
-- PR 正文：报告摘要（不是 GUI 摘要，而是报告语言写的 5–10 行要点）加报告文件链接
+- 代码修改和报告分成两个 commit：先 `fix: <stem> (<assignmentLabel>)`，再 `review: …`；PR 正文列出改了哪些文件、对应哪些发现。图片/纯 PDF 提交没有 `codeEdits`，行为不变（只有一个报告 commit）
+- 计划里 `extraFiles` 带 `kind: 'code'` 和统一 diff 的 `preview`，GUI 在确认前展示每个文件的改动；正文列出改动文件
+- 安全：代码修改基于 intake 时的 commit。计划阶段用 `git ls-remote` 检查 `base` 是否仍是那个 commit；已经前进就报 `BASE_MOVED`，要求重新批改后再发布，避免把新提交覆盖掉
+- PR 正文：报告摘要（不是 GUI 摘要，而是报告语言写的 5–10 行要点）加报告文件链接，再加"建议的代码修改"清单；带代码修改时标题用 `Review mit Korrekturvorschlägen: …`
+- 永远不推送 `model` 直接产出的内容：模型只写 `Report`，代码修改由后端在用户确认 `planHash` 后才写入工作树、commit、push
 
 **执行**
 ```bash
@@ -136,6 +141,7 @@ gh api -X POST repos/<owner>/<repo>/pulls/<N>/reviews --input <tmp>/review.json
 }
 ```
 - 映射规则：`Finding.locations[].line` 加文件路径映射成 `comments[]`；不在 diff 里的发现放进 `body`
+- 代码建议：`Finding.codeEdits` 是普通文件行编辑且目标行在 diff 里时，评论正文追加一个 GitHub suggestion block（```suggestion … ```），多行编辑同时写 `start_line`/`line`（`side` 均为 `RIGHT`）。notebook cell 编辑或目标行不在 diff 里时，在正文对应发现下放代码块并注明文件/cell
 - `event` 固定为 `COMMENT`，**绝不使用 `APPROVE` 或 `REQUEST_CHANGES`**
 - 撤回：行内评论逐条用 `gh api -X DELETE repos/<o>/<r>/pulls/comments/<id>` 删除；review 本身只能编辑正文（`PUT …/reviews/<id>`）
 
@@ -148,5 +154,6 @@ gh api -X POST repos/<owner>/<repo>/pulls/<N>/reviews --input <tmp>/review.json
 | `gh` 未安装或未登录 | 阻止发布，GUI 给出安装或登录指引 |
 | 403 / 404 | 提示检查仓库权限、issue 或 PR 编号；不重试 |
 | 网络中断 | 允许用户手动重试；重试前重新生成计划（会通过标记发现已发布的部分） |
+| `base` 分支在 intake 后前进 | 拒绝把基于旧提交计算的代码修改推到新分支（`BASE_MOVED`）；重新批改当前提交后再发布，或只发布报告 |
 | 计划过期（`planHash` 不一致） | 拒绝执行，GUI 刷新计划后要求重新确认 |
 | 部分成功（例如拆分的第 2 条失败） | `PublishRecord` 按条记录；GUI 显示哪些成功，可只重发失败的部分 |

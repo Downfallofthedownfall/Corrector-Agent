@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Cpu, CircleCheck, CircleX, KeyRound, ShieldCheck, Trash2, TriangleAlert, Wrench } from 'lucide-react'
+import { Cpu, CircleCheck, CircleX, HardDrive, KeyRound, ShieldCheck, Trash2, TriangleAlert, Wrench } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api/client.ts'
 import type { HealthResponse } from '../api/types.ts'
 import { Button, Callout, Card, ErrorBox, Field, PageHeader, Pill, Skeleton } from '../components/ui.tsx'
 import { useT } from '../i18n.ts'
+import { formatBytes } from '../lib/format.ts'
 import { useDocumentTitle } from '../lib/title.ts'
-import { toast } from '../state/ui.ts'
+import { toast, useUi } from '../state/ui.ts'
 
 interface KeyStatus {
   set: boolean
@@ -19,6 +20,19 @@ interface Verification {
   status: number | null
   models?: string[]
   message?: string
+}
+
+interface CacheUsage {
+  bytes: number
+  files: number
+  activeJobs: number
+  parts: { uploads: number; repositories: number; derived: number }
+}
+
+interface CacheCleared {
+  freedBytes: number
+  freedFiles: number
+  jobs: number
 }
 
 /** Subset of ~/.corrector/config.yaml edited here; everything else is kept as it is. */
@@ -215,6 +229,51 @@ function HealthCard() {
   )
 }
 
+function CacheCard() {
+  const t = useT()
+  const lang = useUi((s) => s.lang)
+  const qc = useQueryClient()
+  const usage = useQuery({ queryKey: ['cache'], queryFn: () => api<CacheUsage>('GET', '/api/cache') })
+  const clear = useMutation({
+    mutationFn: () => api<CacheCleared>('POST', '/api/cache/clear'),
+    onSuccess: (data) => {
+      toast('ok', t('settings.cache.cleared', { size: formatBytes(data.freedBytes, lang) }))
+      void qc.invalidateQueries({ queryKey: ['cache'] })
+    },
+  })
+  const bytes = usage.data?.bytes ?? 0
+  const active = usage.data?.activeJobs ?? 0
+  return (
+    <Card title={t('settings.cache.title')} icon={HardDrive} description={t('settings.cache.help')} testId="cache-card">
+      <div className="key-status" data-testid="cache-status">
+        <HardDrive size={18} className={bytes > 0 ? 'warn-text' : 'ok-text'} aria-hidden />
+        <Pill tone={bytes > 0 ? 'warn' : 'ok'}>
+          {usage.isLoading
+            ? t('common.loading')
+            : bytes > 0
+              ? t('settings.cache.usage', { size: formatBytes(bytes, lang) })
+              : t('settings.cache.empty')}
+        </Pill>
+        <span className="spacer" />
+        <Button
+          kind="ghost"
+          size="sm"
+          icon={Trash2}
+          onClick={() => {
+            if (window.confirm(t('settings.cache.confirm'))) clear.mutate()
+          }}
+          disabled={clear.isPending || usage.isLoading || active > 0 || bytes === 0}
+          testId="cache-clear"
+        >
+          {clear.isPending ? t('settings.cache.busy') : t('settings.cache.clear')}
+        </Button>
+      </div>
+      {active > 0 ? <Callout tone="warn">{t('settings.cache.active')}</Callout> : null}
+      <ErrorBox error={clear.error ?? usage.error} />
+    </Card>
+  )
+}
+
 export function SettingsPage() {
   const t = useT()
   useDocumentTitle([t('nav.settings')])
@@ -223,6 +282,7 @@ export function SettingsPage() {
       <PageHeader title={t('nav.settings')} subtitle={t('settings.subtitle')} />
       <ApiKeyCard />
       <ModelCard />
+      <CacheCard />
       <HealthCard />
     </div>
   )

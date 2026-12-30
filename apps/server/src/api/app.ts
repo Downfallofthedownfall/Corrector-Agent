@@ -9,6 +9,7 @@ import { extname, join, resolve } from 'node:path'
 import {
   EXPORT_ID,
   FeedbackTargetSchema,
+  type JobInputDraft,
   JobInputSchema,
   type Report,
   ReportSchema,
@@ -21,11 +22,13 @@ import { listDomainPacks } from '@corrector/domain-packs'
 import { PublishError } from '@corrector/feedback'
 import { runChecked } from '@corrector/runner'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { parse as parseYaml, stringify as toYaml } from 'yaml'
 import { z, ZodError } from 'zod'
+import { cacheUsage, CacheError, clearCache } from '../cache.ts'
 import { loadConfig, type ServerConfig, ServerConfigSchema } from '../config.ts'
 import { checkHealth } from '../health.ts'
-import { intake, IntakeError, resolveAssignment } from '../intake.ts'
+import { intake, IntakeError, intakeUpload, resolveAssignment, type UploadPayload } from '../intake.ts'
 import type { JobStore } from '../jobs/store.ts'
 import { RepoAccessError, type RepoCache } from '../repos/cache.ts'
 import { ApiKeySchema, SecretStore, verifyDeepseekKey } from '../secrets.ts'
@@ -109,6 +112,14 @@ function errorResponse(c: Context, error: unknown) {
 const DATA_DIRS = ['dshHome', 'jobsRoot', 'reposRoot', 'domainPacksDir', 'coursesDir'] as const
 
 const RepoParams = z.object({ owner: z.string().regex(/^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/), repo: z.string().regex(/^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/) })
+
+/** One request may carry a whole programming submission; keep its files in memory bounded. */
+const MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+const uploadLimit = bodyLimit({
+  maxSize: MAX_UPLOAD_BYTES,
+  onError: (c) =>
+    c.json({ error: { code: 'UPLOAD_TOO_LARGE', message: `uploads are limited to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB per job` } }, 413),
+})
 
 export function createApp(deps: AppDeps): Hono {
   const { store, repos, runs, publisher } = deps
@@ -203,6 +214,21 @@ export function createApp(deps: AppDeps): Hono {
     return c.json(packs.map((p) => ({ id: p.manifest.id, name: p.manifest.name, builtin: p.builtin, verification: p.manifest.verification })))
   })
 
+  // ---- disposable local copies ---------------------------------------------------
+  app.get('/api/cache', async (c) => c.json(await cacheUsage({ config: deps.config, store, repos })))
+
+  app.post('/api/cache/clear', async (c) => {
+    try {
+      if (runs.hasActive()) {
+        return c.json({ error: { code: 'JOBS_RUNNING', message: 'finish or cancel running jobs before clearing the cache' } }, 409)
+      }
+      return c.json(await clearCache({ config: deps.config, store, repos }))
+    } catch (error) {
+      if (error instanceof CacheError) return c.json({ error: { code: error.code, message: error.message } }, 409)
+      throw error
+    }
+  })
+
   app.get('/api/courses', async (c) => {
     const dir = deps.config.coursesDir
     if (!existsSync(dir)) return c.json([])
@@ -251,6 +277,49 @@ export function createApp(deps: AppDeps): Hono {
   app.post('/api/jobs', async (c) => {
     const input = JobInputSchema.parse(await c.req.json())
     const job = await intake({ config: deps.config, store, repos }, input)
+    return c.json(job, 201)
+  })
+
+  // Local answer sheets and assignments: files travel with the job options in one
+  // request, then the backend snapshots them like any other read-only input.
+  app.post('/api/jobs/upload', uploadLimit, async (c) => {
+    let form: FormData
+    try {
+      form = await c.req.formData()
+    } catch {
+      throw new IntakeError('could not read the uploaded form', 'UPLOAD_INVALID')
+    }
+    const rawInput = form.get('input')
+    if (typeof rawInput !== 'string') throw new IntakeError('missing job input', 'INVALID_INPUT')
+    let draft: unknown
+    try {
+      draft = JSON.parse(rawInput)
+    } catch {
+      throw new IntakeError('job input is not valid JSON', 'INVALID_INPUT')
+    }
+    const assignment = form.get('assignment')
+    if (!(assignment instanceof File)) throw new IntakeError('no assignment file uploaded', 'UPLOAD_EMPTY')
+    const submissionValues = form.getAll('submission')
+    if (submissionValues.some((value) => !(value instanceof File))) {
+      throw new IntakeError('every submission part must be a file', 'UPLOAD_INVALID')
+    }
+    const submission = submissionValues as File[]
+    if (submission.length === 0) throw new IntakeError('no submission files uploaded', 'UPLOAD_EMPTY')
+    const rawPaths = form.get('submissionPaths')
+    let paths: unknown
+    try {
+      paths = typeof rawPaths === 'string' ? JSON.parse(rawPaths) : null
+    } catch {
+      throw new IntakeError('submissionPaths is not valid JSON', 'UPLOAD_INVALID')
+    }
+    if (!Array.isArray(paths) || paths.length !== submission.length || paths.some((path) => typeof path !== 'string')) {
+      throw new IntakeError('submissionPaths must list one path for every submission file', 'UPLOAD_INVALID')
+    }
+    const payload: UploadPayload = {
+      submission: submission.map((file, i) => ({ path: paths[i] as string, data: file })),
+      assignment: { path: assignment.name, data: assignment },
+    }
+    const job = await intakeUpload({ config: deps.config, store, repos }, draft as JobInputDraft, payload)
     return c.json(job, 201)
   })
 
@@ -402,10 +471,16 @@ export async function removeJob(deps: Pick<AppDeps, 'config' | 'store' | 'repos'
   const removed: string[] = []
   const manual: string[] = []
   const wt = job.snapshot.worktreePath
+  // Uploaded inputs live in their own snapshot outside the job directory and are ours to delete.
+  if (wt && job.snapshot.commitSha === 'upload') {
+    await rm(wt, { recursive: true, force: true })
+    removed.push(wt)
+  }
   // A plain local directory is graded in place: never delete it.
-  if (wt && job.snapshot.commitSha !== 'local') {
-    const gitDir = job.input.repo.kind === 'github' ? deps.repos.cloneDir(job.input.repo.owner, job.input.repo.repo) : resolve(job.input.repo.path)
-    if (existsSync(wt)) {
+  else if (wt && job.snapshot.commitSha !== 'local') {
+    const ref = job.input.repo
+    const gitDir = ref.kind === 'github' ? deps.repos.cloneDir(ref.owner, ref.repo) : ref.kind === 'local' ? resolve(ref.path) : undefined
+    if (gitDir && existsSync(wt)) {
       await deps.repos.removeWorktree(gitDir, wt)
       removed.push(wt)
     }

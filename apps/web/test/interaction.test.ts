@@ -2,7 +2,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ReactMarkdown from 'react-markdown'
 import { describe, expect, it } from 'vitest'
-import { assignFile, parsePositiveInt, sameRepo, targetProblem } from '../src/lib/forms.ts'
+import { assignFile, parsePositiveInt, sameRepo, targetProblem, uploadPaths } from '../src/lib/forms.ts'
+import { formatBytes } from '../src/lib/format.ts'
 import { rehypeDropComments } from '../src/lib/markdown.ts'
 import { documentTitle } from '../src/lib/title.ts'
 import { href, jobRoute, parseRoute } from '../src/router.ts'
@@ -41,6 +42,42 @@ describe('sameRepo', () => {
     expect(sameRepo({ kind: 'local', path: 'course/physik' }, { kind: 'github', owner: 'course', repo: 'physik' })).toBe(false)
     expect(sameRepo(null, null)).toBe(true)
     expect(sameRepo(null, { kind: 'local', path: 'x' })).toBe(false)
+  })
+
+  it('treats two upload sources as the same source', () => {
+    expect(sameRepo({ kind: 'upload' }, { kind: 'upload' })).toBe(true)
+    expect(sameRepo({ kind: 'upload' }, { kind: 'local', path: 'x' })).toBe(false)
+    expect(sameRepo({ kind: 'github', owner: 'o', repo: 'r' }, { kind: 'upload' })).toBe(false)
+  })
+})
+
+describe('uploadPaths', () => {
+  it('strips the folder itself from a directory upload', () => {
+    expect(
+      uploadPaths([
+        { name: 'main.py', webkitRelativePath: 'hw3/main.py' },
+        { name: 'util.py', webkitRelativePath: 'hw3/src/util.py' },
+      ]),
+    ).toEqual(['main.py', 'src/util.py'])
+  })
+
+  it('keeps plain file names and does not strip unrelated roots', () => {
+    expect(uploadPaths([{ name: 'submission.pdf' }, { name: 'notes.txt' }])).toEqual(['submission.pdf', 'notes.txt'])
+    expect(
+      uploadPaths([
+        { name: 'a.py', webkitRelativePath: 'one/a.py' },
+        { name: 'b.py', webkitRelativePath: 'two/b.py' },
+      ]),
+    ).toEqual(['one/a.py', 'two/b.py'])
+  })
+})
+
+describe('formatBytes', () => {
+  it('formats cache sizes for the UI language', () => {
+    expect(formatBytes(0, 'en')).toBe('0 B')
+    expect(formatBytes(1536, 'en')).toBe('1.5 KB')
+    expect(formatBytes(1536, 'de')).toBe('1,5 KB')
+    expect(formatBytes(1024 * 1024, 'en')).toBe('1 MB')
   })
 })
 

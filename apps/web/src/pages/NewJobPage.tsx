@@ -18,15 +18,17 @@ import {
   Sparkles,
   type LucideIcon,
   CircleSlash,
+  Upload,
+  X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api } from '../api/client.ts'
+import { api, apiForm } from '../api/client.ts'
 import type { AssignmentResolution, HealthResponse, IssuePreview, Job, PackInfo, TreeEntry, TreeResponse } from '../api/types.ts'
 import { describeTarget, FeedbackTargetForm } from '../components/FeedbackTargetForm.tsx'
 import { Markdown } from '../components/Markdown.tsx'
 import { Button, Callout, ChoiceCard, ErrorBox, Field, NumberInput, PageHeader } from '../components/ui.tsx'
 import { useT, type UiKey } from '../i18n.ts'
-import { assignFile, sameRepo, targetProblem } from '../lib/forms.ts'
+import { assignFile, sameRepo, targetProblem, uploadPaths } from '../lib/forms.ts'
 import { useDocumentTitle } from '../lib/title.ts'
 import { href, navigate, useLeaveGuard } from '../router.ts'
 import { useUi } from '../state/ui.ts'
@@ -41,18 +43,37 @@ function parseRepo(kind: 'github' | 'local', value: string, ref: string): RepoRe
   return m ? { kind: 'github', owner: m[1]!, repo: m[2]!, ...(ref.trim() ? { ref: ref.trim() } : {}) } : null
 }
 
-function repoName(repo: RepoRef): string {
-  return repo.kind === 'github' ? `${repo.owner}/${repo.repo}` : repo.path
+function repoName(repo: RepoRef, uploadedLabel = 'Uploaded files'): string {
+  if (repo.kind === 'github') return `${repo.owner}/${repo.repo}`
+  if (repo.kind === 'upload') return uploadedLabel
+  return repo.path
+}
+
+interface UploadItem {
+  file: File
+  path: string
+}
+
+function uploadItems(files: File[]): UploadItem[] {
+  const paths = uploadPaths(files)
+  return files.map((file, i) => ({ file, path: paths[i] ?? file.name }))
 }
 
 function useTree(repo: RepoRef | null, dir: string) {
   return useQuery({
     queryKey: ['tree', repo, dir],
-    enabled: repo !== null,
-    queryFn: () =>
-      repo!.kind === 'github'
-        ? api<TreeResponse>('GET', `/api/repos/${repo!.owner}/${repo!.repo}/tree?path=${encodeURIComponent(dir)}${repo!.ref ? `&ref=${encodeURIComponent(repo!.ref)}` : ''}`)
-        : api<TreeResponse>('POST', '/api/local-tree', { path: repo!.path, dir }),
+    enabled: repo !== null && repo.kind !== 'upload',
+    queryFn: () => {
+      const current = repo!
+      if (current.kind === 'github') {
+        return api<TreeResponse>(
+          'GET',
+          `/api/repos/${current.owner}/${current.repo}/tree?path=${encodeURIComponent(dir)}${current.ref ? `&ref=${encodeURIComponent(current.ref)}` : ''}`,
+        )
+      }
+      if (current.kind === 'upload') throw new Error('uploaded files have no repository tree')
+      return api<TreeResponse>('POST', '/api/local-tree', { path: current.path, dir })
+    },
   })
 }
 
@@ -88,7 +109,7 @@ function FileBrowser({
   return (
     <div className="browser" data-testid="file-browser">
       <nav className="crumbs" aria-label="Path">
-        <button type="button" onClick={() => setDir('')} data-testid="crumb-root" aria-label={repoName(repo)}>
+        <button type="button" onClick={() => setDir('')} data-testid="crumb-root" aria-label={repoName(repo, t('jobs.uploaded'))}>
           <House size={14} aria-hidden />
         </button>
         {parts.map((p, i) => (
@@ -152,17 +173,110 @@ function FileChip({ role, path, icon: Icon, testId }: { role: string; path: stri
   )
 }
 
+function UploadPanel({
+  submission,
+  assignment,
+  onSubmission,
+  onAssignment,
+}: {
+  submission: UploadItem[]
+  assignment: UploadItem | null
+  onSubmission: (items: UploadItem[]) => void
+  onAssignment: (item: UploadItem | null) => void
+}) {
+  const t = useT()
+  const pick = (files: FileList | null) => onSubmission(uploadItems(Array.from(files ?? [])))
+  const pickAssignment = (files: FileList | null) => {
+    const file = files?.[0]
+    onAssignment(file ? uploadItems([file])[0]! : null)
+  }
+  return (
+    <div className="stack" data-testid="upload-panel">
+      <div className="selected-files">
+        <FileChip
+          role={t('jobs.submission')}
+          path={submission.length ? t('new.upload.nFiles', { n: submission.length }) : ''}
+          icon={FileText}
+          testId="upload-selected-submission"
+        />
+        <FileChip role={t('jobs.assignment')} path={assignment?.path ?? ''} icon={BookOpen} testId="upload-selected-assignment" />
+      </div>
+      {submission.length > 0 ? (
+        <ul className="mono small" aria-label={t('new.upload.submission')} style={{ margin: 0 }}>
+          {submission.map((item) => (
+            <li key={item.path}>{item.path}</li>
+          ))}
+        </ul>
+      ) : null}
+      <Field label={t('new.upload.submission')} hint={t('new.upload.submissionHint')}>
+        <input
+          type="file"
+          multiple
+          data-testid="upload-submission"
+          onChange={(e) => {
+            pick(e.currentTarget.files)
+            e.currentTarget.value = ''
+          }}
+        />
+      </Field>
+      <Field label={t('new.upload.submissionDir')} hint={t('new.upload.submissionDirHint')}>
+        <input
+          type="file"
+          multiple
+          data-testid="upload-submission-dir"
+          ref={(el) => {
+            if (el) el.setAttribute('webkitdirectory', '')
+          }}
+          onChange={(e) => {
+            pick(e.currentTarget.files)
+            e.currentTarget.value = ''
+          }}
+        />
+      </Field>
+      <Field label={t('new.upload.assignment')} hint={t('new.upload.assignmentHint')}>
+        <input
+          type="file"
+          data-testid="upload-assignment"
+          onChange={(e) => {
+            pickAssignment(e.currentTarget.files)
+            e.currentTarget.value = ''
+          }}
+        />
+      </Field>
+      <Callout tone="info">{t('new.upload.localOnly')}</Callout>
+      {submission.length > 0 || assignment ? (
+        <div>
+          <Button
+            kind="ghost"
+            size="sm"
+            icon={X}
+            testId="upload-clear"
+            onClick={() => {
+              onSubmission([])
+              onAssignment(null)
+            }}
+          >
+            {t('new.upload.clear')}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 export function NewJobPage() {
   const t = useT()
   const uiLang = useUi((s) => s.lang)
   const qc = useQueryClient()
   const [step, setStep] = useState(0)
-  const [repoKind, setRepoKind] = useState<'github' | 'local'>('github')
+  const [repoKind, setRepoKind] = useState<'github' | 'local' | 'upload'>('github')
   const [repoText, setRepoText] = useState('')
   const [refText, setRefText] = useState('')
   const [repo, setRepo] = useState<RepoRef | null>(null)
   const [submission, setSubmission] = useState('')
   const [assignment, setAssignment] = useState('')
+  const [uploadSubmission, setUploadSubmission] = useState<UploadItem[]>([])
+  const [uploadAssignment, setUploadAssignment] = useState<UploadItem | null>(null)
   const [priorKind, setPriorKind] = useState<'none' | 'issue' | 'text'>('none')
   const [priorIssue, setPriorIssue] = useState(1)
   const [priorText, setPriorText] = useState('')
@@ -195,8 +309,12 @@ export function NewJobPage() {
     },
   })
   const create = useMutation({
-    mutationFn: (input: JobInputDraft) => api<Job>('POST', '/api/jobs', input),
+    mutationFn: (payload: FormData | JobInputDraft) =>
+      payload instanceof FormData ? apiForm<Job>('/api/jobs/upload', payload) : api<Job>('POST', '/api/jobs', payload),
     onSuccess: (job) => {
+      // The upload files are no longer needed once the backend has snapshotted them.
+      setUploadSubmission([])
+      setUploadAssignment(null)
       void qc.invalidateQueries({ queryKey: ['jobs'] })
       navigate({ name: 'run', id: job.id }, { force: true })
     },
@@ -207,7 +325,7 @@ export function NewJobPage() {
     setSubmission(next.submission)
     setAssignment(next.assignment)
   }
-  const parsed = parseRepo(repoKind, repoText, refText)
+  const parsed = repoKind === 'upload' ? null : parseRepo(repoKind, repoText, refText)
   const repoChanged = repo !== null && parsed !== null && !sameRepo(parsed, repo)
   const loadRepo = () => {
     if (!parsed) return
@@ -215,15 +333,44 @@ export function NewJobPage() {
       // Files picked in another repository do not exist here.
       setSubmission('')
       setAssignment('')
+      setUploadSubmission([])
+      setUploadAssignment(null)
       setDir('')
       suggest.reset()
+      if (parsed.kind !== 'github') {
+        setPriorKind('none')
+        setFeedback({ mode: 'gui' })
+      }
     }
     setRepo(parsed)
   }
-  const complete = [repo !== null && tree.isSuccess && !repoChanged, submission !== '' && assignment !== '', true, true, targetProblem(feedback) === null, true]
+  const changeSource = (kind: 'github' | 'local' | 'upload') => {
+    if (kind === repoKind) return
+    setRepoKind(kind)
+    setSubmission('')
+    setAssignment('')
+    setUploadSubmission([])
+    setUploadAssignment(null)
+    setDir('')
+    suggest.reset()
+    setRepo(kind === 'upload' ? { kind: 'upload' } : null)
+    if (kind !== 'github') {
+      setPriorKind('none')
+      setFeedback({ mode: 'gui' })
+    }
+  }
+  const uploadReady = uploadSubmission.length > 0 && uploadAssignment !== null
+  const complete = [
+    repo !== null && (repo.kind === 'upload' || (tree.isSuccess && !repoChanged)),
+    repo?.kind === 'upload' ? uploadReady : submission !== '' && assignment !== '',
+    true,
+    true,
+    targetProblem(feedback) === null,
+    true,
+  ]
   const canNext = complete[step]
   const reachable = (i: number) => i <= step || complete.slice(0, i).every(Boolean)
-  useLeaveGuard(submission || assignment ? t('new.leaveConfirm') : null)
+  useLeaveGuard(submission || assignment || uploadSubmission.length > 0 || uploadAssignment ? t('new.leaveConfirm') : null)
   useDocumentTitle([t('nav.new')])
   const packName = (id: string) => {
     const p = packs.data?.find((x) => x.id === id)
@@ -232,10 +379,7 @@ export function NewJobPage() {
 
   const submit = () => {
     if (!repo) return
-    create.mutate({
-      repo,
-      submission: { path: submission },
-      assignment: { path: assignment },
+    const common: Omit<JobInputDraft, 'repo' | 'submission' | 'assignment'> = {
       ...(priorKind === 'issue' ? { priorReview: { kind: 'issue', number: priorIssue } } : {}),
       ...(priorKind === 'text' && priorText.trim() ? { priorReview: { kind: 'text', body: priorText } } : {}),
       ...(pack ? { domainPack: pack } : {}),
@@ -244,10 +388,37 @@ export function NewJobPage() {
       summaryLang,
       feedback,
       options: { mentionUsers, footer, minConfidenceToPublish: minConfidence, includeTypos },
+    }
+    if (repo.kind === 'upload') {
+      if (!uploadAssignment || uploadSubmission.length === 0) return
+      const input: JobInputDraft = {
+        repo,
+        submission: { dir: 'submission' },
+        assignment: { path: `assignment/${uploadAssignment.file.name}` },
+        ...common,
+      }
+      const form = new FormData()
+      form.append('input', JSON.stringify(input))
+      form.append('submissionPaths', JSON.stringify(uploadSubmission.map((item) => item.path)))
+      form.append('assignment', uploadAssignment.file, uploadAssignment.file.name)
+      for (const item of uploadSubmission) form.append('submission', item.file, item.file.name)
+      create.mutate(form)
+      return
+    }
+    create.mutate({
+      repo,
+      submission: { path: submission },
+      assignment: { path: assignment },
+      ...common,
     })
   }
 
-  const stepDescription: Partial<Record<number, string>> = { 1: t('new.files.hint'), 3: t('new.subject.hint') }
+  const stepDescription: Partial<Record<number, string>> = {
+    1: repo?.kind === 'upload' ? t('new.upload.hint') : t('new.files.hint'),
+    3: t('new.subject.hint'),
+  }
+  const submissionDisplay = repo?.kind === 'upload' ? uploadSubmission.map((item) => item.path).join(', ') : submission
+  const assignmentDisplay = repo?.kind === 'upload' ? (uploadAssignment?.path ?? '') : assignment
 
   return (
     <div className="page">
@@ -287,7 +458,7 @@ export function NewJobPage() {
                   <ChoiceCard
                     name="repo-kind"
                     checked={repoKind === 'github'}
-                    onChange={() => setRepoKind('github')}
+                    onChange={() => changeSource('github')}
                     icon={Cloud}
                     title="GitHub"
                     description={t('new.repo.githubDesc')}
@@ -296,59 +467,80 @@ export function NewJobPage() {
                   <ChoiceCard
                     name="repo-kind"
                     checked={repoKind === 'local'}
-                    onChange={() => setRepoKind('local')}
+                    onChange={() => changeSource('local')}
                     icon={HardDrive}
                     title={t('new.repo.local')}
                     description={t('new.repo.localDesc')}
                     testId="repo-kind-local"
                   />
+                  <ChoiceCard
+                    name="repo-kind"
+                    checked={repoKind === 'upload'}
+                    onChange={() => changeSource('upload')}
+                    icon={Upload}
+                    title={t('new.repo.upload')}
+                    description={t('new.repo.uploadDesc')}
+                    testId="repo-kind-upload"
+                  />
                 </div>
-                <form
-                  className="row"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    loadRepo()
-                  }}
-                >
-                  <Field label={t(repoKind === 'github' ? 'new.repo.github' : 'new.repo.local')}>
-                    <input value={repoText} onChange={(e) => setRepoText(e.target.value)} placeholder={repoKind === 'github' ? 'owner/repo' : 'D:\\courses\\physik-abgaben'} data-testid="repo-input" />
-                  </Field>
-                  {repoKind === 'github' ? (
-                    <Field label={t('new.repo.ref')}>
-                      <input value={refText} onChange={(e) => setRefText(e.target.value)} placeholder="main" />
-                    </Field>
-                  ) : null}
-                  <Button kind="primary" type="submit" icon={FolderGit2} disabled={!parsed || tree.isFetching} testId="repo-load">
-                    {t('new.repo.load')}
-                  </Button>
-                </form>
-                {tree.isFetching ? <p className="muted">{t('common.loading')}</p> : null}
-                <ErrorBox error={tree.error} />
-                {tree.data && repo ? (
-                  <Callout tone={repoChanged ? 'warn' : 'ok'} title={repoName(repo)}>
-                    {t('new.repo.commit', { sha: tree.data.commitSha.slice(0, 10) })}
-                    {repoChanged ? <div>{t('new.repo.refetch')}</div> : null}
-                  </Callout>
-                ) : null}
+                {repoKind !== 'upload' ? (
+                  <>
+                    <form
+                      className="row"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        loadRepo()
+                      }}
+                    >
+                      <Field label={t(repoKind === 'github' ? 'new.repo.github' : 'new.repo.local')}>
+                        <input
+                          value={repoText}
+                          onChange={(e) => setRepoText(e.target.value)}
+                          placeholder={repoKind === 'github' ? 'owner/repo' : 'D:\\courses\\physik-abgaben'}
+                          data-testid="repo-input"
+                        />
+                      </Field>
+                      {repoKind === 'github' ? (
+                        <Field label={t('new.repo.ref')}>
+                          <input value={refText} onChange={(e) => setRefText(e.target.value)} placeholder="main" />
+                        </Field>
+                      ) : null}
+                      <Button kind="primary" type="submit" icon={FolderGit2} disabled={!parsed || tree.isFetching} testId="repo-load">
+                        {t('new.repo.load')}
+                      </Button>
+                    </form>
+                    {tree.isFetching ? <p className="muted">{t('common.loading')}</p> : null}
+                    <ErrorBox error={tree.error} />
+                    {tree.data && repo ? (
+                      <Callout tone={repoChanged ? 'warn' : 'ok'} title={repoName(repo)}>
+                        {t('new.repo.commit', { sha: tree.data.commitSha.slice(0, 10) })}
+                        {repoChanged ? <div>{t('new.repo.refetch')}</div> : null}
+                      </Callout>
+                    ) : null}
+                  </>
+                ) : (
+                  <p className="muted" style={{ margin: 0 }}>
+                    {t('new.upload.hint')}
+                  </p>
+                )}
               </div>
             ) : null}
 
             {step === 1 && repo ? (
               <div className="stack">
-                <div className="selected-files">
-                  <FileChip role={t('jobs.submission')} path={submission} icon={FileText} testId="selected-submission" />
-                  <FileChip role={t('jobs.assignment')} path={assignment} icon={BookOpen} testId="selected-assignment" />
-                </div>
-                {(courses.data ?? []).length > 0 ? (
-                  <div className="stack">
-                    <div className="row" style={{ alignItems: 'flex-end' }}>
-                      <Field label={t('new.subject.course')} hint={t('new.files.courseHint')}>
+                {repo.kind === 'upload' ? (
+                  <>
+                    <UploadPanel
+                      submission={uploadSubmission}
+                      assignment={uploadAssignment}
+                      onSubmission={setUploadSubmission}
+                      onAssignment={setUploadAssignment}
+                    />
+                    {(courses.data ?? []).length > 0 ? (
+                      <Field label={t('new.subject.course')}>
                         <select
                           value={course}
-                          onChange={(e) => {
-                            setCourse(e.target.value)
-                            suggest.reset()
-                          }}
+                          onChange={(e) => setCourse(e.target.value)}
                           data-testid="course-select"
                         >
                           <option value="">{t('common.none')}</option>
@@ -359,34 +551,64 @@ export function NewJobPage() {
                           ))}
                         </select>
                       </Field>
-                      <Button icon={Sparkles} onClick={() => suggest.mutate()} disabled={!course || !submission || suggest.isPending} testId="suggest-assignment">
-                        {t('new.files.suggest')}
-                      </Button>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <div className="selected-files">
+                      <FileChip role={t('jobs.submission')} path={submission} icon={FileText} testId="selected-submission" />
+                      <FileChip role={t('jobs.assignment')} path={assignment} icon={BookOpen} testId="selected-assignment" />
                     </div>
-                    <ErrorBox error={suggest.error} />
-                    {suggest.data ? (
-                      <div>
-                        <strong>{t('new.files.candidates')}</strong>
-                        <ul>
-                          {suggest.data.candidates.map((c) => (
-                            <li key={c.path}>
-                              <button type="button" className="linkish" onClick={() => pick(c.path, 'assignment')} aria-pressed={assignment === c.path}>
-                                {assignment === c.path ? <Check size={13} aria-hidden /> : null} {c.path}
-                              </button>{' '}
-                              <span className="muted">{c.reasons.join('; ')}</span>
-                            </li>
-                          ))}
-                        </ul>
-                        {suggest.data.problems.map((p) => (
-                          <p key={p} className="warn-text">
-                            {p}
-                          </p>
-                        ))}
+                    {(courses.data ?? []).length > 0 ? (
+                      <div className="stack">
+                        <div className="row" style={{ alignItems: 'flex-end' }}>
+                          <Field label={t('new.subject.course')} hint={t('new.files.courseHint')}>
+                            <select
+                              value={course}
+                              onChange={(e) => {
+                                setCourse(e.target.value)
+                                suggest.reset()
+                              }}
+                              data-testid="course-select"
+                            >
+                              <option value="">{t('common.none')}</option>
+                              {(courses.data ?? []).map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                          </Field>
+                          <Button icon={Sparkles} onClick={() => suggest.mutate()} disabled={!course || !submission || suggest.isPending} testId="suggest-assignment">
+                            {t('new.files.suggest')}
+                          </Button>
+                        </div>
+                        <ErrorBox error={suggest.error} />
+                        {suggest.data ? (
+                          <div>
+                            <strong>{t('new.files.candidates')}</strong>
+                            <ul>
+                              {suggest.data.candidates.map((c) => (
+                                <li key={c.path}>
+                                  <button type="button" className="linkish" onClick={() => pick(c.path, 'assignment')} aria-pressed={assignment === c.path}>
+                                    {assignment === c.path ? <Check size={13} aria-hidden /> : null} {c.path}
+                                  </button>{' '}
+                                  <span className="muted">{c.reasons.join('; ')}</span>
+                                </li>
+                              ))}
+                            </ul>
+                            {suggest.data.problems.map((p) => (
+                              <p key={p} className="warn-text">
+                                {p}
+                              </p>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
-                  </div>
-                ) : null}
-                <FileBrowser repo={repo} dir={dir} onDir={setDir} submission={submission} assignment={assignment} onPick={pick} />
+                    <FileBrowser repo={repo} dir={dir} onDir={setDir} submission={submission} assignment={assignment} onPick={pick} />
+                  </>
+                )}
               </div>
             ) : null}
 
@@ -501,11 +723,11 @@ export function NewJobPage() {
                 <h3>{t('new.review.title')}</h3>
                 <dl className="review-list">
                   <dt>{t('new.step.repo')}</dt>
-                  <dd>{repo ? repoName(repo) : '—'}</dd>
+                  <dd>{repo ? repoName(repo, t('jobs.uploaded')) : '—'}</dd>
                   <dt>{t('jobs.submission')}</dt>
-                  <dd>{submission}</dd>
+                  <dd>{submissionDisplay}</dd>
                   <dt>{t('jobs.assignment')}</dt>
-                  <dd>{assignment}</dd>
+                  <dd>{assignmentDisplay}</dd>
                   <dt>{t('new.review.prior')}</dt>
                   <dd>{priorKind === 'issue' ? `#${priorIssue}` : priorKind === 'text' ? t('new.prior.text') : t('new.prior.none')}</dd>
                   <dt>{t('new.subject.pack')}</dt>

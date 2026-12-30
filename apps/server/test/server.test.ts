@@ -8,7 +8,7 @@ import { childEnv, notificationToEvents } from '../src/harness/driver.ts'
 import { patchYaml, pluginEntry } from '../src/harness/patch.ts'
 import { kickoffPrompt } from '../src/harness/prompt.ts'
 import { loadConfig } from '../src/config.ts'
-import { intake } from '../src/intake.ts'
+import { intake, intakeUpload } from '../src/intake.ts'
 import { JobStore } from '../src/jobs/store.ts'
 import { RepoCache } from '../src/repos/cache.ts'
 
@@ -95,6 +95,80 @@ describe('intake with a local git repository', () => {
     const base = { repo: { kind: 'local' as const, path: repo }, reportLang: 'de' as const, summaryLang: 'de' as const, feedback: { mode: 'gui' as const } }
     await expect(intake(deps, { ...base, submission: { path: 'nope.pdf' }, assignment: { path: 'Ubungen/Physik/Blatt03.pdf' } })).rejects.toMatchObject({ code: 'FILE_NOT_FOUND' })
     await expect(intake(deps, { ...base, submission: { path: 'anna/Physik/Physik W45.pdf' } })).rejects.toMatchObject({ code: 'ASSIGNMENT_REQUIRED' })
+  })
+})
+
+describe('intake with uploaded files', () => {
+  const bytes = (text: string) => new TextEncoder().encode(text)
+
+  it('snapshots the assignment and submission outside the job directory', async () => {
+    const { home } = setup()
+    const config = await loadConfig(home)
+    const store = new JobStore(config.jobsRoot)
+    const repos = new RepoCache({ reposRoot: config.reposRoot, git: ['git'], gh: ['gh'] })
+    const job = await intakeUpload(
+      { config, store, repos },
+      {
+        repo: { kind: 'upload' },
+        submission: { dir: 'submission' },
+        assignment: { path: 'assignment/placeholder' },
+        reportLang: 'de',
+        summaryLang: 'zh',
+        feedback: { mode: 'gui' },
+      },
+      {
+        submission: [
+          { path: 'src/main.py', data: bytes('print(1)\n') },
+          { path: 'test_main.py', data: bytes('assert 1\n') },
+        ],
+        assignment: { path: 'Blatt 03.pdf', data: bytes('%PDF-1.4 assignment') },
+      },
+    )
+    expect(job.status).toBe('draft')
+    expect(job.snapshot.commitSha).toBe('upload')
+    expect(job.input.repo).toEqual({ kind: 'upload' })
+    expect(job.input.submission).toEqual({ dir: 'submission' })
+    expect(job.input.assignment).toEqual({ path: 'assignment/Blatt 03.pdf' })
+    expect(job.snapshot.files.map((f) => [f.role, f.path])).toEqual([
+      ['submission', 'submission/src/main.py'],
+      ['submission', 'submission/test_main.py'],
+      ['assignment', 'assignment/Blatt 03.pdf'],
+    ])
+    expect(job.snapshot.files.find((f) => f.role === 'assignment')!.sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(job.snapshot.worktreePath.startsWith(config.jobsRoot)).toBe(false)
+    expect(job.snapshot.worktreePath.startsWith(config.reposRoot)).toBe(true)
+    expect(readFileSync(join(job.snapshot.worktreePath, 'submission', 'src', 'main.py'), 'utf8')).toBe('print(1)\n')
+    expect(readFileSync(join(job.snapshot.worktreePath, 'assignment', 'Blatt 03.pdf'), 'utf8')).toBe('%PDF-1.4 assignment')
+    expect(kickoffPrompt(job)).toContain(`Grade job ${job.id}.`)
+  })
+
+  it('rejects unsafe or duplicate paths and empty uploads', async () => {
+    const { home } = setup()
+    const config = await loadConfig(home)
+    const deps = { config, store: new JobStore(config.jobsRoot), repos: new RepoCache({ reposRoot: config.reposRoot, git: ['git'], gh: ['gh'] }) }
+    const base = {
+      repo: { kind: 'upload' as const },
+      submission: { dir: 'submission' },
+      assignment: { path: 'assignment/placeholder' },
+      reportLang: 'de' as const,
+      summaryLang: 'de' as const,
+      feedback: { mode: 'gui' as const },
+    }
+    const assignment = { path: 'task.pdf', data: bytes('task') }
+    await expect(intakeUpload(deps, base, { submission: [], assignment })).rejects.toMatchObject({ code: 'UPLOAD_EMPTY' })
+    await expect(
+      intakeUpload(deps, base, { submission: [{ path: '../secret.pdf', data: bytes('x') }], assignment }),
+    ).rejects.toMatchObject({ code: 'UPLOAD_INVALID' })
+    await expect(
+      intakeUpload(deps, base, {
+        submission: [
+          { path: 'same.py', data: bytes('a') },
+          { path: 'same.py', data: bytes('b') },
+        ],
+        assignment,
+      }),
+    ).rejects.toMatchObject({ code: 'UPLOAD_DUPLICATE' })
+    await expect(intake(deps, base)).rejects.toMatchObject({ code: 'UPLOAD_REQUIRED' })
   })
 })
 

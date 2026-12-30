@@ -1,108 +1,116 @@
 # Corrector-Agent
 
-Corrector-Agent 批改仓库里的作业：读一份提交文件（PDF、Markdown、LaTeX、代码……），对照题目逐题检查，再用三种方式之一给出反馈：
+**English** · [简体中文](README.zh-CN.md) · [Deutsch](README.de.md)
 
-| 模式 | 结果 |
+Corrector-Agent grades coursework in a repository: it reads a submission (PDF, Markdown, LaTeX, Jupyter notebook, code, …), checks it problem by problem against the assignment, and gives feedback in one of three ways:
+
+| Mode | Result |
 |---|---|
-| `gui` | 只在桌面/网页 GUI 里显示文字反馈，可复制或导出 Markdown |
-| `issue` | 用 `gh` CLI 在 GitHub issue 下发评论，或新建 issue |
-| `pr` | 用 `gh` CLI 新建分支，提交批改报告（文本类提交可附修改建议），开 Draft PR |
+| `gui` | Shows text feedback only in the desktop/web GUI; can be copied or exported as Markdown |
+| `issue` | Posts a comment on a GitHub issue, or opens a new issue, via the `gh` CLI |
+| `pr` | Creates a branch and commits the grading report via the `gh` CLI; for programming assignments, precise code changes can also be added as separate commits to the same PR (pushed only after a human confirms the diff) |
 
-技术栈计划：
-- **Agent 运行时**：[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）。批改逻辑写成一个 TypeScript `dsh` 插件。
-- **后端**：Node 服务，通过 `@deepseek-ai/dsh-sdk-client` 驱动 `dsh`，并执行 `gh` 命令。
-- **前端**：React GUI。
+Besides GitHub repositories and local folders, the new-job wizard can upload submission and assignment files from this computer. Those jobs are graded from a private local snapshot, and their feedback stays in the local GUI.
 
-学科不限。物理、数学、编程、写作等学科差异放在可插拔的 **Domain Pack** 里。
+Code and notebooks are read directly as text: notebook cells, code, and outputs are converted to text by `corrector_extract_text`, without rendering pages or running OCR; only PDFs and images use the vision path.
 
-> 当前状态：M0–M3 的代码和验收测试已完成：核心类型与报告渲染、命令执行封装、Domain Pack、`dsh` 插件、反馈适配器、HTTP/WebSocket 后端、React GUI（Playwright 端到端测试通过）。已用 `deepseek-flash` 跑过真实模型评估：3 个合成样例（OCR 模式，结果见 [docs/09](docs/09-roadmap-testing.md)）和 1 份真实物理作业（看图模式，夹具不入库）。尚未测试：真实数据上的初审评估、向 GitHub 真实发布（需要沙箱仓库）。代码 agent 请先读 [`AGENTS.md`](AGENTS.md)。
+Planned tech stack:
+- **Agent runtime**: [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`). Grading logic is a TypeScript `dsh` plugin.
+- **Backend**: Node service that drives `dsh` through `@deepseek-ai/dsh-sdk-client` and runs `gh` commands.
+- **Frontend**: React GUI.
 
-## 使用
+Any subject. Differences between physics, math, programming, writing, etc. live in pluggable **Domain Packs**.
 
-需要 Node 24+、pnpm 12、git、GitHub CLI（`gh auth login`），以及下面二选一：
+> Current status: code and acceptance tests for M0–M3 are complete: core types and report rendering, the command execution wrapper, Domain Packs, the `dsh` plugin, feedback adapters, the HTTP/WebSocket backend, and the React GUI (Playwright end-to-end tests pass). Real-model evaluation has been run with `deepseek-flash`: 3 synthetic samples (OCR mode, results in [docs/09](docs/09-roadmap-testing.md)) and 1 real physics assignment (vision mode, fixture not checked in). Not yet tested: initial grading evaluation on real data, real publishing to GitHub (needs a sandbox repository). Code agents should read [`AGENTS.md`](AGENTS.md) first.
 
-- **看图批改（推荐）**：Poppler（`pdftoppm` / `pdftotext`）+ 支持图像的模型 `deepseek-flash`。Git for Windows 自带的 xpdf 版 `pdftotext` 不够用。
-- **纯文本模型 / 没有 Poppler**：`model.vision: false` + `ocr.adapter: deepseek`，用 [DeepSeek OCR API](https://api-docs.deepseek.com/guides/ocr/) 直接识别 PDF（按页计费，约 $0.225 / 1000 页）。
+## Usage
+
+Requires Node 24+, pnpm 12, git, and the GitHub CLI (`gh auth login`), plus one of:
+
+- **Vision grading (recommended)**: Poppler (`pdftoppm` / `pdftotext`) + an image-capable `deepseek-flash` model. The xpdf build of `pdftotext` bundled with Git for Windows is not sufficient.
+- **Text-only model / no Poppler**: `model.vision: false` + `ocr.adapter: deepseek` to recognize PDFs directly with the [DeepSeek OCR API](https://api-docs.deepseek.com/guides/ocr/) (billed per page, about $0.225 / 1000 pages).
 
 ```sh
 pnpm install
 pnpm build
-pnpm corrector doctor          # 检查外部工具、模型、OCR 配置和学科包所需的 Python 包（⚠ 只影响对应学科包）
-pnpm corrector serve           # GUI：http://127.0.0.1:4317/
+pnpm corrector doctor          # checks external tools, model, OCR config, and Python packages required by domain packs (⚠ only affects the respective domain pack)
+pnpm corrector serve           # GUI: http://127.0.0.1:4317/
 pnpm corrector run --repo <owner/repo|path> --submission <path> --assignment <path> --report-lang de --summary-lang zh
 ```
 
-模型 API key 可以在 GUI 的设置页填写（只保存在 Corrector home 的 `secrets.json`，权限 600，API 不会返回它；优先于环境变量），也可以用环境变量 `DEEPSEEK_API_KEY` 或 `dsh` 的凭据服务提供，都不写进仓库或 `config.yaml`。本地配置在 `~/.corrector/config.yaml`（可用 `CORRECTOR_HOME` 改位置），例如：
+You can enter the model API key on the GUI's Settings page (stored only in `secrets.json` in the Corrector home, permissions 600, never returned by the API; takes precedence over environment variables), or provide it via `DEEPSEEK_API_KEY` or `dsh`'s credential service. It is never written to the repository or `config.yaml`. Local config lives in `~/.corrector/config.yaml` (change the location with `CORRECTOR_HOME`), for example:
 
 ```yaml
-model: { provider: deepseek-official, id: deepseek-flash, vision: true, reasoningEffort: high }   # high 是质量与速度的均衡
+model: { provider: deepseek-official, id: deepseek-flash, vision: true, reasoningEffort: high }   # high balances quality and speed
 defaults: { reportLang: de, summaryLang: zh }
-# 纯文本模型时：
+# text-only model:
 # model: { id: deepseek-v4-pro, vision: false }
-# ocr: { adapter: deepseek }        # purpose: rich_layout_recognition（默认）| text_recognition
-concurrency: 4                      # 并行渲染页数
+# ocr: { adapter: deepseek }        # purpose: rich_layout_recognition (default) | text_recognition
+concurrency: 4                      # pages rendered in parallel
 ```
 
-## 桌面版（Windows）
+Settings shows how much space the local cache uses and can clear uploaded inputs, repository checkouts and rendered caches. Job records, reports, exports and settings are kept, but affected jobs need their inputs supplied again before they can be re-run.
 
-`Corrector-Setup-<版本>.exe` 是 Electron 桌面应用的安装程序（按用户安装，可选目录，建开始菜单和桌面快捷方式）。应用窗口里就是完整 GUI：后台服务由同一个 `Corrector.exe` 以 Node 模式启动，只监听 `127.0.0.1` 的随机端口，关窗即停止；渲染进程没有 Node 权限，外部链接（issue、PR）在默认浏览器打开。服务日志在 `%APPDATA%\Corrector\logs\server.log`（菜单「Help → Open server log」）。安装目录请用较短的路径（默认的 `%LOCALAPPDATA%\Programs\Corrector` 或 `D:\Corrector` 这类即可）：dsh 依赖里最深的文件路径有约 190 个字符，整条路径不能超过 Windows 的 260 字符上限。
+## Desktop (Windows)
 
-首次使用：在「设置」里填 DeepSeek API key；没有 Poppler 时关闭「模型直接看页面图像」并选 DeepSeek OCR；要发到 issue / PR 还需要装 GitHub CLI 并 `gh auth login`。
+`Corrector-Setup-<version>.exe` is the installer for the Electron desktop app (per-user install, selectable directory, creates Start-menu and desktop shortcuts). The app window contains the full GUI: the backend service is started by the same `Corrector.exe` in Node mode, listens only on a random `127.0.0.1` port, and stops when the window closes; the renderer has no Node privileges, and external links (issues, PRs) open in the default browser. Server logs are at `%APPDATA%\Corrector\logs\server.log` (menu "Help → Open server log"). Keep the installation directory short (the default `%LOCALAPPDATA%\Programs\Corrector` or something like `D:\Corrector` is fine): the deepest file path in the `dsh` dependencies is about 190 characters, and the full path must stay within Windows' 260-character limit.
+
+First run: enter your DeepSeek API key in Settings; without Poppler, turn off "The model reads page images" and select DeepSeek OCR; to publish to issues / PRs you also need the GitHub CLI installed and `gh auth login` run.
 
 ```sh
-pnpm desktop                   # 开发：构建主进程并启动 Electron（先 pnpm build）
-pnpm release:desktop [--dir]   # 安装程序 → release/desktop/；--dir 只生成 win-unpacked
+pnpm desktop                   # development: build main process and start Electron (run pnpm build first)
+pnpm release:desktop [--dir]   # installer → release/desktop/; --dir only builds win-unpacked
 ```
 
-## Windows 便携版
+## Windows portable version
 
-[Releases](https://github.com/Downfallofthedownfall/Corrector-Agent/releases) 里的 `Corrector-<版本>-win-x64.zip` 解压即用，自带 Node.js 运行时，不需要另装 Node 或 pnpm：双击 `Corrector.exe`，浏览器会打开 GUI；保持控制台窗口开着，关掉即停止。`Corrector.exe doctor`、`Corrector.exe run …` 等命令行用法同上。
+The `Corrector-<version>-win-x64.zip` from [Releases](https://github.com/Downfallofthedownfall/Corrector-Agent/releases) is extract-and-run and bundles the Node.js runtime, so no separate Node or pnpm installation is needed: double-click `Corrector.exe` and the browser opens the GUI; keep the console window open, closing it stops the app. CLI usage such as `Corrector.exe doctor` and `Corrector.exe run …` is the same as above.
 
-自己构建（需在 Windows 上）：`pnpm release:win`，输出到 `release/`。两种构建都由 `scripts/deploy-server.mjs` 部署服务端依赖：去掉 dsh 自带的 LibreOffice 组件（批改用不到；`--keep-office` 可保留）、类型声明和 source map，约 2 万个文件。
+To build it yourself (on Windows): `pnpm release:win`, output goes to `release/`. Both builds use `scripts/deploy-server.mjs` to deploy server dependencies: it strips the LibreOffice components bundled with `dsh` (not needed for grading; `--keep-office` keeps them), type declarations, and source maps, leaving about 20,000 files.
 
-## 开发
+## Development
 
 ```sh
-pnpm lint && pnpm typecheck && pnpm test     # 单元与集成测试
-PW_CHANNEL=msedge pnpm e2e                   # GUI 端到端（Playwright；CI 用 chromium）
-pnpm --filter @corrector/desktop e2e         # 桌面版冒烟测试；CORRECTOR_DESKTOP_EXE=<Corrector.exe> 测打包结果
-pnpm dev:web                                 # Vite 开发服务器，配合 `pnpm corrector serve --fake-harness`
-pnpm fixtures:build                          # 由源文件重新生成合成样例 PDF
-pnpm eval [--fixture id] [--model id]        # 用真实模型跑回归评估，输出 Markdown 对比表
-CORRECTOR_E2E_REPO=<owner>/<sandbox> pnpm vitest run packages/feedback   # 真实 GitHub 集成测试
+pnpm lint && pnpm typecheck && pnpm test     # unit and integration tests
+PW_CHANNEL=msedge pnpm e2e                   # GUI end-to-end (Playwright; CI uses chromium)
+pnpm --filter @corrector/desktop e2e         # desktop smoke test; CORRECTOR_DESKTOP_EXE=<Corrector.exe> tests the packaged build
+pnpm dev:web                                 # Vite dev server, used with `pnpm corrector serve --fake-harness`
+pnpm fixtures:build                          # regenerate synthetic sample PDFs from their sources
+pnpm eval [--fixture id] [--model id]        # real-model regression evaluation, outputs a Markdown comparison table
+CORRECTOR_E2E_REPO=<owner>/<sandbox> pnpm vitest run packages/feedback   # real GitHub integration tests
 ```
 
-`corrector serve --fake-harness` 用脚本化的假运行时代替模型，可以不花钱试用完整 GUI 流程。
+`corrector serve --fake-harness` substitutes a scripted fake runtime for the model so you can try the full GUI flow at no cost.
 
-| 包 | 内容 |
+| Package | Contents |
 |---|---|
-| `packages/core` | zod schema、i18n、报告与摘要渲染（过滤、@ 改写、隐藏标记、超长拆分）、校验、路径规则 |
-| `packages/runner` | 外部命令：参数数组、超时（杀进程树）、环境变量白名单、输出上限、日志 |
-| `packages/domain-packs` | Domain Pack / Course Profile 加载器，内置 physics / math / programming / writing |
-| `packages/dsh-plugin` | `corrector_*` 工具、系统提示词、策略钩子（拒绝一切 GitHub 写操作）、DeepSeek OCR 适配 |
-| `packages/feedback` | gui / issue / pr 三种反馈：先生成计划再执行、`planHash` 校验、幂等、拆分、撤回 |
-| `apps/server` | 配置、Job Store、仓库缓存与 worktree、intake、harness driver、REST + WebSocket API、CLI、评估 |
-| `apps/web` | React GUI：任务列表、新建向导、运行视图、报告审阅、发布确认；浅色/深色主题 |
-| `apps/desktop` | Electron 外壳：启动本地服务、单实例窗口、electron-builder 安装包 |
-| `fixtures/synthetic` | 合成样例（无个人数据）：源文件、生成的 PDF、预埋问题清单 |
+| `packages/core` | zod schemas, i18n, report and summary rendering (filtering, @ rewriting, hidden markers, splitting of overlong content), validation, path rules |
+| `packages/runner` | external commands: argument arrays, timeouts (kill process tree), environment-variable allowlist, output caps, logging |
+| `packages/domain-packs` | Domain Pack / Course Profile loader; built-in physics / math / programming / writing |
+| `packages/dsh-plugin` | `corrector_*` tools, system prompt, policy hooks (deny all GitHub writes), DeepSeek OCR adapter |
+| `packages/feedback` | The gui / issue / pr feedback modes: plan first, then execute; `planHash` checks, idempotency, splitting, withdrawal |
+| `apps/server` | config, job store, repository cache and worktrees, intake, harness driver, REST + WebSocket API, CLI, evaluation |
+| `apps/web` | React GUI: job list, new-job wizard, run view, report review, publish confirmation; light/dark theme |
+| `apps/desktop` | Electron shell: starts the local service, single-instance window, electron-builder installer |
+| `fixtures/synthetic` | Synthetic samples (no personal data): source files, generated PDFs, planted-issue lists |
 
-## 文档索引
+## Documentation index
 
-| 文档 | 内容 |
+| Document | Contents |
 |---|---|
-| [01-overview](docs/01-overview.md) | 目标、非目标、用户故事、术语 |
-| [02-grading-workflow](docs/02-grading-workflow.md) | **核心：批改流程**、各阶段检查清单、实战经验 |
-| [03-architecture](docs/03-architecture.md) | 组件划分、DeepSeek Harness 集成方式、目录结构、时序图 |
-| [04-data-model](docs/04-data-model.md) | Job / Finding / Report 等类型定义 |
-| [05-dsh-plugin](docs/05-dsh-plugin.md) | `dsh` 插件：工具清单、参数、钩子、配置 |
-| [06-feedback-modes](docs/06-feedback-modes.md) | 三种反馈模式的具体 `gh` 命令、幂等与回滚 |
-| [07-gui](docs/07-gui.md) | React 界面、后端 API / WebSocket 协议 |
-| [08-security-privacy](docs/08-security-privacy.md) | 提示注入、权限审批、凭据、隐私 |
-| [09-roadmap-testing](docs/09-roadmap-testing.md) | 里程碑、验收标准、回归测试集 |
-| [prompts/grader-system-prompt](docs/prompts/grader-system-prompt.md) | 批改 agent 的系统提示词草稿 |
-| [templates/report](docs/templates/report.md) | 报告模板（de / zh / en） |
-| [domain-packs](docs/domain-packs.md) | Domain Pack 格式和示例（physics / math / programming / writing） |
+| [01-overview](docs/01-overview.md) | Goals, non-goals, user stories, glossary |
+| [02-grading-workflow](docs/02-grading-workflow.md) | **Core: grading workflow**, phase checklists, practical experience |
+| [03-architecture](docs/03-architecture.md) | Component breakdown, DeepSeek Harness integration, directory structure, sequence diagrams |
+| [04-data-model](docs/04-data-model.md) | Type definitions for Job / Finding / Report etc. |
+| [05-dsh-plugin](docs/05-dsh-plugin.md) | `dsh` plugin: tool list, parameters, hooks, configuration |
+| [06-feedback-modes](docs/06-feedback-modes.md) | Concrete `gh` commands for the three feedback modes, idempotency and rollback |
+| [07-gui](docs/07-gui.md) | React UI, backend API / WebSocket protocol |
+| [08-security-privacy](docs/08-security-privacy.md) | Prompt injection, permission approvals, credentials, privacy |
+| [09-roadmap-testing](docs/09-roadmap-testing.md) | Milestones, acceptance criteria, regression test set |
+| [prompts/grader-system-prompt](docs/prompts/grader-system-prompt.md) | Grading agent system prompt draft |
+| [templates/report](docs/templates/report.md) | Report templates (de / zh / en) |
+| [domain-packs](docs/domain-packs.md) | Domain Pack format and examples (physics / math / programming / writing) |
 
-## 许可
+## License
 
 [MIT](LICENSE)

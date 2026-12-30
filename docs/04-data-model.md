@@ -13,9 +13,10 @@ type Confidence = 'high' | 'medium' | 'low'
 type RepoRef =
   | { kind: 'github'; owner: string; repo: string; ref?: string }   // ref 默认取远端默认分支
   | { kind: 'local'; path: string; ref?: string }                 // ref 默认 HEAD（必须是 git 仓库）
+  | { kind: 'upload' }                                            // GUI 上传的本地文件，没有仓库
 
 interface FileRef {
-  path: string            // 相对仓库根目录
+  path: string            // 相对仓库根目录（上传时为上传快照根目录）
   sha?: string            // 解析后的 blob/commit SHA，用于可复现
   mediaType?: string      // 'application/pdf' | 'text/markdown' | 'text/x-tex' | ...
 }
@@ -23,9 +24,10 @@ interface FileRef {
 /** 位置。bbox 是相对页面尺寸的归一化坐标 [x, y, w, h]，取值 0..1 */
 interface Location {
   file: 'submission' | 'assignment' | string
-  page?: number           // 从 1 开始
+  page?: number           // 从 1 开始（PDF/图片）
   bbox?: [number, number, number, number]
-  line?: number           // 文本类文件
+  line?: number           // 文本/代码文件，从 1 开始
+  cell?: number           // Jupyter notebook 的 cell，从 1 开始
   quote?: string          // 原文摘录（公式可写成 LaTeX）
 }
 ```
@@ -101,6 +103,8 @@ interface Job {
 }
 ```
 
+`snapshot.commitSha` 是 git 提交 SHA；非 git 来源用 `local`（原地批改的本地目录）或 `upload`（上传快照）。上传来源的 `snapshot.worktreePath` 指向 `repos/_uploads/<jobId>/`，与仓库 worktree 一样位于 Job 目录之外，模型只能通过 `corrector_*` 工具读取。
+
 ## 结构（阶段 2 的产物）
 
 ```ts
@@ -147,6 +151,14 @@ interface Finding {
   detail: string             // Markdown，报告语言：哪里错、为什么错
   evidence?: string          // Markdown：推导或理由
   fix?: string               // Markdown：正确写法或结果
+  /** 编程作业：可直接应用的精确修改（发布 PR 时作为独立 commit；人工确认后才推送） */
+  codeEdits?: {
+    file: string             // 提交文件路径；只有一个提交文件时可用 'submission'
+    startLine?: number       // 普通文件：要替换的第一行（1-based，含）
+    endLine?: number         // 普通文件：要替换的最后一行（1-based，含）
+    cell?: number            // notebook：要替换的 cell（1-based）
+    replacement: string      // 新的行内容，或整个 cell 源码；空串表示删除
+  }[]
   verificationIds?: string[]
   relatesToPrior?: string    // 与某条初审意见重叠时，填该条 PriorComment 的 id
   status: 'proposed' | 'accepted' | 'rejected' | 'edited'   // GUI 审阅状态
@@ -171,6 +183,7 @@ interface Verification {
 - `severity: 'error'` 必须有 `evidence`，并且要么有 `fix`，要么说明为什么给不出 `fix`
 - `confidence: 'high'` 必须至少关联一个 `Verification`，或者 `category` 属于 `completeness`、`formal`、`language`
 - `taskId` 必须存在于 `Structure.assignment.tasks` 里（`null` 除外）
+- `codeEdits` 只允许在 `allowSubmissionCode` 的 Domain Pack（如 programming）里使用；文件必须是提交文件，行号/cell 必须在文件范围内，同一文件的行区间不能重叠
 - `title` 和 `detail` 必须使用 `reportLang`。用简单的语言检测做软校验，不通过时只警告
 
 ## 对人工初审的评估
@@ -245,7 +258,12 @@ interface PublishPlan {
   mode: FeedbackMode
   targetLabel: string        // 'o/r#9（编辑已有评论 123456）'
   bodyMarkdown: string
-  extraFiles?: { path: string; content: string }[]   // PR 模式要提交的文件
+  extraFiles?: {
+    path: string
+    content: string
+    kind?: 'markdown' | 'code' | 'diff'   // GUI 预览方式
+    preview?: string                      // 代码修改的统一 diff
+  }[]                                     // PR 模式要提交的文件（报告 + 建议修改）
   steps: PlannedCommand[]
   warnings: string[]         // 例如"将 @ 提及 2 人"、"目标 issue 已关闭"
   planHash: string           // 对计划内容做 sha256，确认发布时必须带回，防止计划被篡改或已过期

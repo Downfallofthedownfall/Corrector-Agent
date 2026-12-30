@@ -32,9 +32,12 @@ import {
   requiredFormalCheckIds,
 } from '@corrector/domain-packs'
 import { z } from 'zod'
+import { validateCodeEdits } from './code-edits.ts'
 import { claimHoldsStrictly, parseNumber } from './compute.ts'
 import type { Config } from './config.ts'
 import { CorrectorToolError } from './errors.ts'
+import { isPdfPath } from './extract.ts'
+import { readingGuidance, submissionKind } from './submission.ts'
 import type { JobWorkspace } from './store.ts'
 
 const now = () => new Date().toISOString()
@@ -55,9 +58,22 @@ export interface JobContext {
   course: CourseProfile | undefined
 }
 
+/** Source extensions that identify a programming submission when no pack was chosen. */
+const CODE_FILE = /\.(?:py|ipynb|js|mjs|cjs|ts|tsx|jsx|java|c|cc|cpp|h|hpp|rs|go|rb|r|jl|m|sh|cs|kt|swift|scala|pl|php)$/i
+
+/**
+ * With "auto" (no explicit pack and no course pack), a submission made of source files
+ * is reviewed as programming. This is deliberately narrow: it never guesses between the
+ * document packs, only recognises code.
+ */
+function inferredPackId(job: Job): string | undefined {
+  const submission = job.snapshot.files.filter((f) => f.role === 'submission')
+  return submission.some((f) => CODE_FILE.test(f.path)) ? 'programming' : undefined
+}
+
 export async function loadJobContext(cfg: Config, job: Job): Promise<JobContext> {
   const course = job.input.course && cfg.coursesDir ? await loadCourseProfile(job.input.course, cfg.coursesDir) : undefined
-  const packId = job.input.domainPack ?? course?.domainPack
+  const packId = job.input.domainPack ?? course?.domainPack ?? inferredPackId(job)
   const pack = packId ? await loadDomainPack(packId, { userDir: cfg.domainPacksDir }) : undefined
   return { pack, course }
 }
@@ -67,6 +83,8 @@ export async function loadJobContext(cfg: Config, job: Job): Promise<JobContext>
 export async function jobInfo(ws: JobWorkspace, cfg: Config, job: Job) {
   const { pack, course } = await loadJobContext(cfg, job)
   const structure = await ws.readStructure()
+  const submissionFiles = job.snapshot.files.filter((f) => f.role === 'submission')
+  const kind = submissionKind(submissionFiles, { allowSubmissionCode: pack?.manifest.allowSubmissionCode ?? false })
   return {
     jobId: job.id,
     reportLang: job.input.reportLang,
@@ -74,10 +92,15 @@ export async function jobInfo(ws: JobWorkspace, cfg: Config, job: Job) {
     feedbackMode: job.input.feedback.mode,
     vision: cfg.vision,
     ocr: cfg.ocr.adapter,
+    submissionKind: kind,
+    submissionReading: readingGuidance(kind, {
+      deepseekOcr: cfg.ocr.adapter === 'deepseek',
+      hasPdf: submissionFiles.some((f) => isPdfPath(f.path)),
+    }),
     files: job.snapshot.files.map((f) => ({ role: f.role, path: f.path })),
     filesNote:
-      'Input files are in a read-only snapshot of the repository, not in your working directory (the job directory). ' +
-      'Read them with corrector_extract_text / corrector_render_pages by role or worktree-relative path; list others with corrector_list_files.',
+      'Input files are in a read-only input snapshot, not in your working directory (the job directory). ' +
+      'Read text, code and notebooks with corrector_extract_text; render only PDFs and images with corrector_render_pages. List others with corrector_list_files.',
     worktree: job.snapshot.worktreePath,
     priorReview: job.snapshot.priorReview ? 'present' : 'absent',
     domainPack: pack
@@ -225,16 +248,21 @@ function normalizeTaskId(input: unknown): unknown {
   return input
 }
 
-export async function addFinding(ws: JobWorkspace, job: Job, input: unknown, origin: Finding['origin'] = 'agent') {
+export async function addFinding(ws: JobWorkspace, job: Job, input: unknown, origin: Finding['origin'] = 'agent', cfg?: Config) {
   const parsed = parseOrThrow(FindingFieldsSchema, normalizeTaskId(input), 'finding')
   return ws.withLock(async () => {
-    const { fields, capped } = await capForOcr(ws, parsed)
+    // Code edits need the domain pack and the actual file contents; validate them before the
+    // finding exists, so the model can correct line numbers/cells in the same call.
+    const { pack } = cfg ? await loadJobContext(cfg, job) : { pack: undefined }
+    const checked = await validateCodeEdits(ws, job, pack, parsed)
+    if (checked.errors.length > 0) throw validationError(checked.errors)
+    const { fields, capped } = await capForOcr(ws, checked.fields)
     const result = validateFinding(fields, await findingContext(ws, job))
     if (result.errors.length > 0) throw validationError(result.errors)
     const existing = await ws.readFindings()
     const finding: Finding = { version: 1, id: nextId('finding', existing.map((f) => f.id)), ...fields, status: 'proposed', origin }
     await ws.appendFinding(finding)
-    const warnings = [...result.warnings]
+    const warnings = [...result.warnings, ...checked.warnings]
     if (capped) warnings.push('confidence capped at medium: the location is on an OCR-only page')
     return { id: finding.id, warnings }
   })
@@ -242,19 +270,22 @@ export async function addFinding(ws: JobWorkspace, job: Job, input: unknown, ori
 
 const FindingPatchSchema = FindingFieldsSchema.partial()
 
-export async function updateFinding(ws: JobWorkspace, job: Job, id: string, patch: unknown) {
+export async function updateFinding(ws: JobWorkspace, job: Job, id: string, patch: unknown, cfg?: Config) {
   const parsedPatch = parseOrThrow(FindingPatchSchema, normalizeTaskId(patch), 'patch')
   return ws.withLock(async () => {
     const current = (await ws.readFindings()).find((f) => f.id === id)
     if (!current) throw new CorrectorToolError(`unknown finding '${id}'`, 'UNKNOWN_ID')
     const { version: _v, id: _id, status: _s, origin: _o, ...fields } = current
     const merged = parseOrThrow(FindingFieldsSchema, { ...fields, ...parsedPatch }, 'finding')
-    const { fields: capped } = await capForOcr(ws, merged)
+    const { pack } = cfg ? await loadJobContext(cfg, job) : { pack: undefined }
+    const checked = await validateCodeEdits(ws, job, pack, merged)
+    if (checked.errors.length > 0) throw validationError(checked.errors)
+    const { fields: capped } = await capForOcr(ws, checked.fields)
     const result = validateFinding(capped, await findingContext(ws, job))
     if (result.errors.length > 0) throw validationError(result.errors)
     const updated: Finding = { ...current, ...capped }
     await ws.appendFinding(updated)
-    return { finding: updated, warnings: result.warnings }
+    return { finding: updated, warnings: [...result.warnings, ...checked.warnings] }
   })
 }
 

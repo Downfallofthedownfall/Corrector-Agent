@@ -166,6 +166,7 @@ export class RepoCache {
       await this.addWorktree(gitDir, commitSha, worktreePath)
       return { gitDir, commitSha, worktreePath }
     }
+    if (ref.kind === 'upload') throw new RepoAccessError('uploaded files are not a repository', 'INVALID_INPUT')
     const gitDir = resolve(ref.path)
     if (!existsSync(join(gitDir, '.git'))) {
       if (ref.ref) throw new RepoAccessError(`ref '${ref.ref}' given, but ${gitDir} is not a git repository`, 'INVALID_INPUT')
@@ -184,6 +185,7 @@ export class RepoCache {
       const gitDir = await this.ensureClone(ref.owner, ref.repo)
       return { gitDir, commitSha: await this.resolveRef(gitDir, ref.ref, true) }
     }
+    if (ref.kind === 'upload') throw new RepoAccessError('uploaded files are not a repository', 'INVALID_INPUT')
     const gitDir = resolve(ref.path)
     if (!existsSync(join(gitDir, '.git'))) {
       if (ref.ref) throw new RepoAccessError(`ref '${ref.ref}' given, but ${gitDir} is not a git repository`, 'INVALID_INPUT')
